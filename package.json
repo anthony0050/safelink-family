@@ -1,0 +1,15 @@
+{
+  "name": "safelink-family",
+  "version": "1.0.0",
+  "description": "SafeLink Family - Bilingual GPS Safety & Parental Guardian App",
+  "main": "index.js",
+  "scripts": {
+    "build": "echo 'Static web assets ready in www/'"
+  },
+  "dependencies": {
+    "@capacitor-community/background-geolocation": "^1.2.21",
+    "@capacitor/android": "^6.1.2",
+    "@capacitor/cli": "^6.1.2",
+    "@capacitor/core": "^6.1.2"
+  }
+}

@@ -1,0 +1,870 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>守护星 SafeLink Family</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <style>
+    :root {
+      --primary: #8B5CF6;
+      --primary-dark: #6D28D9;
+      --pink: #EC4899;
+      --pink-light: #FDF2F8;
+      --purple-light: #F5F3FF;
+      --bg: #FAF5FF;
+      --card: #FFFFFF;
+      --text: #1F2937;
+      --muted: #6B7280;
+      --border: #E9D5FF;
+      --success: #10B981;
+      --danger: #EF4444;
+      --warning: #F59E0B;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif; }
+    body { background: linear-gradient(135deg, #F5F3FF 0%, #FCE7F3 100%); color: var(--text); min-height: 100vh; padding-bottom: 32px; }
+    .container { max-width: 520px; margin: 0 auto; padding: 14px; }
+    
+    /* Header */
+    .header {
+      background: linear-gradient(135deg, #7C3AED 0%, #DB2777 100%);
+      color: white; border-radius: 20px; padding: 16px 18px;
+      box-shadow: 0 10px 25px rgba(124, 58, 237, 0.25);
+      margin-bottom: 14px;
+    }
+    .header-top { display: flex; justify-content: space-between; align-items: center; }
+    .brand { display: flex; align-items: center; gap: 10px; }
+    .brand-icon {
+      width: 40px; height: 40px; border-radius: 12px;
+      background: rgba(255,255,255,0.22); display: flex; align-items: center; justify-content: center; font-size: 22px;
+    }
+    .brand h1 { font-size: 18px; font-weight: 700; letter-spacing: 0.3px; }
+    .brand p { font-size: 11px; opacity: 0.9; margin-top: 2px; }
+    .lang-btn {
+      background: rgba(255,255,255,0.2); border: 1px solid rgba(255,255,255,0.35);
+      color: white; padding: 6px 12px; border-radius: 999px; font-size: 12px; font-weight: 600; cursor: pointer;
+    }
+
+    /* Status & Sync Bar */
+    .sync-bar {
+      background: rgba(255,255,255,0.16); border-radius: 12px; padding: 10px 12px;
+      margin-top: 12px; display: flex; justify-content: space-between; align-items: center; font-size: 12px;
+    }
+    .sync-badge { display: flex; align-items: center; gap: 6px; font-weight: 600; }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: #34D399; display: inline-block; }
+    .dot.warn { background: #FBBF24; }
+    .config-link {
+      background: white; color: #7C3AED; border: none; border-radius: 8px;
+      padding: 4px 10px; font-size: 11px; font-weight: 700; cursor: pointer;
+    }
+
+    /* Role Tabs */
+    .role-tabs {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 8px;
+      background: white; padding: 6px; border-radius: 16px;
+      box-shadow: 0 4px 14px rgba(139, 92, 246, 0.1); margin-bottom: 14px;
+    }
+    .role-tab {
+      border: none; padding: 10px; border-radius: 12px; font-size: 13px; font-weight: 700;
+      cursor: pointer; background: transparent; color: var(--muted); transition: all 0.2s;
+    }
+    .role-tab.active {
+      background: linear-gradient(135deg, #8B5CF6 0%, #EC4899 100%);
+      color: white; box-shadow: 0 4px 12px rgba(236, 72, 153, 0.25);
+    }
+
+    /* Cards */
+    .card {
+      background: var(--card); border-radius: 18px; padding: 16px;
+      border: 1px solid var(--border); box-shadow: 0 4px 16px rgba(139, 92, 246, 0.06);
+      margin-bottom: 14px;
+    }
+    .card-title { font-size: 15px; font-weight: 700; color: #4C1D95; margin-bottom: 10px; display: flex; align-items: center; justify-content: space-between; }
+
+    /* Approval Banner */
+    .approval-banner {
+      background: linear-gradient(135deg, #FDF2F8 0%, #FCE7F3 100%);
+      border: 2px solid #F472B6; border-radius: 16px; padding: 14px; margin-bottom: 14px;
+      animation: pulseBorder 2s infinite;
+    }
+    @keyframes pulseBorder { 0%, 100% { border-color: #F472B6; } 50% { border-color: #8B5CF6; } }
+    .approval-actions { display: flex; gap: 8px; margin-top: 10px; }
+
+    /* Buttons & Inputs */
+    .btn {
+      border: none; border-radius: 12px; padding: 10px 14px; font-size: 13px; font-weight: 700;
+      cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 6px; transition: 0.2s;
+    }
+    .btn-primary { background: linear-gradient(135deg, #8B5CF6 0%, #EC4899 100%); color: white; }
+    .btn-outline { background: #F5F3FF; color: #6D28D9; border: 1px solid #DDD6FE; }
+    .btn-success { background: #10B981; color: white; }
+    .btn-danger { background: #EF4444; color: white; }
+    .btn-sm { padding: 7px 11px; font-size: 12px; border-radius: 10px; }
+    .btn-block { width: 100%; }
+
+    .input {
+      width: 100%; padding: 10px 12px; border: 1px solid #DDD6FE; border-radius: 12px;
+      font-size: 13px; outline: none; background: #FAF5FF;
+    }
+    .input:focus { border-color: #8B5CF6; background: white; }
+
+    /* Map */
+    #map { height: 240px; width: 100%; border-radius: 14px; border: 1px solid #E9D5FF; z-index: 1; }
+    .info-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+    .info-box { background: #FAF5FF; border-radius: 12px; padding: 10px; border: 1px solid #F3E8FF; }
+    .info-label { font-size: 11px; color: var(--muted); }
+    .info-val { font-size: 13px; font-weight: 700; color: #4C1D95; margin-top: 2px; }
+
+    /* Daughter Quick Check-in */
+    .checkin-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .checkin-btn {
+      background: linear-gradient(135deg, #F5F3FF 0%, #FDF2F8 100%);
+      border: 1px solid #E9D5FF; border-radius: 14px; padding: 12px 10px;
+      text-align: left; cursor: pointer; transition: 0.15s;
+    }
+    .checkin-btn:active { transform: scale(0.98); }
+    .checkin-btn .emoji { font-size: 20px; display: block; margin-bottom: 4px; }
+    .checkin-btn .label { font-size: 13px; font-weight: 700; color: #5B21B6; }
+
+    /* Protected Switch */
+    .lock-row {
+      display: flex; justify-content: space-between; align-items: center;
+      background: #FAF5FF; padding: 12px; border-radius: 14px; border: 1px solid #E9D5FF; margin-bottom: 10px;
+    }
+    .switch-pill {
+      padding: 6px 14px; border-radius: 999px; font-size: 12px; font-weight: 700; border: none; cursor: pointer;
+    }
+    .switch-on { background: #10B981; color: white; }
+    .switch-off { background: #9CA3AF; color: white; }
+
+    /* Timeline */
+    .timeline-item {
+      display: flex; gap: 10px; padding: 10px 0; border-bottom: 1px dashed #F3E8FF; font-size: 13px;
+    }
+    .timeline-item:last-child { border-bottom: none; }
+    .tl-dot { width: 10px; height: 10px; border-radius: 50%; background: #EC4899; margin-top: 5px; flex-shrink: 0; }
+    .tl-time { font-size: 11px; color: var(--muted); }
+
+    /* Modal */
+    .modal-backdrop {
+      position: fixed; inset: 0; background: rgba(31, 41, 55, 0.55);
+      display: none; align-items: center; justify-content: center; padding: 16px; z-index: 999;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal {
+      background: white; border-radius: 20px; padding: 18px; width: 100%; max-width: 400px;
+      box-shadow: 0 20px 40px rgba(0,0,0,0.2); border: 1px solid #E9D5FF;
+    }
+    .modal-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 12px 0; background: #F5F3FF; padding: 4px; border-radius: 12px; }
+    .modal-tab { border: none; padding: 8px; border-radius: 9px; font-size: 12px; font-weight: 700; cursor: pointer; background: transparent; color: #6B7280; }
+    .modal-tab.active { background: white; color: #7C3AED; box-shadow: 0 2px 6px rgba(0,0,0,0.06); }
+
+    .hidden { display: none !important; }
+    .toast {
+      position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%);
+      background: #4C1D95; color: white; padding: 10px 18px; border-radius: 999px;
+      font-size: 13px; font-weight: 600; z-index: 1000; box-shadow: 0 8px 20px rgba(0,0,0,0.2);
+      display: none;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <!-- Header -->
+    <div class="header">
+      <div class="header-top">
+        <div class="brand">
+          <div class="brand-icon">🛡️</div>
+          <div>
+            <h1 data-i18n="appTitle">守护星 SafeLink</h1>
+            <p data-i18n="appSub">透明信任 · 双向守护家庭安全</p>
+          </div>
+        </div>
+        <button class="lang-btn" onclick="toggleLang()" id="langBtn">English</button>
+      </div>
+      <div class="sync-bar">
+        <div class="sync-badge">
+          <span class="dot" id="syncDot"></span>
+          <span id="syncStatusText">云端同步已就绪</span>
+        </div>
+        <button class="config-link" onclick="openSetupModal()" data-i18n="syncSetupBtn">⚙️ 连接与云端设置</button>
+      </div>
+    </div>
+
+    <!-- Role Switcher -->
+    <div class="role-tabs">
+      <button class="role-tab active" id="tabParent" onclick="switchRole('parent')" data-i18n="parentTab">👨‍👧 家长视图 · 守护</button>
+      <button class="role-tab" id="tabDaughter" onclick="switchRole('daughter')" data-i18n="daughterTab">👧 女儿端 · 报平安</button>
+    </div>
+
+    <!-- PARENT VIEW -->
+    <div id="parentView">
+      <!-- Remote Approval Request Card -->
+      <div id="approvalBanner" class="approval-banner hidden">
+        <div style="font-weight:700; color:#BE185D; font-size:14px;" data-i18n="reqAlertTitle">🔔 女儿申请暂时关闭定位</div>
+        <div id="reqDetailText" style="font-size:13px; margin-top:4px; color:#374151;"></div>
+        <div class="approval-actions">
+          <button class="btn btn-success btn-sm" style="flex:1" onclick="respondRequest(true)" data-i18n="approveBtn">✅ 批准请求</button>
+          <button class="btn btn-danger btn-sm" style="flex:1" onclick="respondRequest(false)" data-i18n="rejectBtn">❌ 拒绝申请</button>
+        </div>
+      </div>
+
+      <!-- Live Map Card -->
+      <div class="card">
+        <div class="card-title">
+          <span data-i18n="liveMapTitle">📍 实时安全定位</span>
+          <span id="gpsModeBadge" style="font-size:11px; background:#F3E8FF; color:#7C3AED; padding:3px 8px; border-radius:999px;">GPS 守护中</span>
+        </div>
+        <div id="map"></div>
+        <div class="info-grid">
+          <div class="info-box">
+            <div class="info-label" data-i18n="lastUpdateLbl">最后更新时间</div>
+            <div class="info-val" id="lastUpdateVal">--:--:--</div>
+          </div>
+          <div class="info-box">
+            <div class="info-label" data-i18n="sharingStateLbl">当前守护状态</div>
+            <div class="info-val" id="sharingStateVal">🟢 实时共享中</div>
+          </div>
+        </div>
+        <div style="display:flex; gap:8px; margin-top:10px;">
+          <button class="btn btn-primary btn-sm" style="flex:1" onclick="openGoogleMaps()" data-i18n="navBtn">🗺️ Google Maps 导航过去</button>
+          <button class="btn btn-outline btn-sm" onclick="fetchCloudState(true)" data-i18n="refreshBtn">🔄 刷新</button>
+        </div>
+      </div>
+
+      <!-- Parent PIN Management -->
+      <div class="card">
+        <div class="card-title">
+          <span data-i18n="pinCardTitle">🔐 家长授权密码 (PIN)</span>
+        </div>
+        <p style="font-size:12px; color:var(--muted); margin-bottom:8px;" data-i18n="pinCardDesc">女儿端关闭定位或断开家庭连接时，需输入此 4 位密码或发送远程审批申请。</p>
+        <div style="display:flex; gap:8px;">
+          <input type="text" maxlength="4" id="parentPinInput" class="input" placeholder="1234" style="max-width:120px; text-align:center; font-weight:700; letter-spacing:4px;" />
+          <button class="btn btn-primary btn-sm" onclick="saveParentPin()" data-i18n="savePinBtn">保存新密码</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- DAUGHTER VIEW -->
+    <div id="daughterView" class="hidden">
+      <!-- Transparent Status Card -->
+      <div class="card">
+        <div class="card-title">
+          <span data-i18n="daughterStatusTitle">🌸 我的安全守护状态</span>
+          <span id="bgBadge" style="font-size:11px; background:#FCE7F3; color:#DB2777; padding:3px 8px; border-radius:999px;">后台守护已就绪</span>
+        </div>
+        <p style="font-size:12px; color:var(--muted); margin-bottom:12px;" data-i18n="transparencyNote">
+          透明约定：开启时仅向爸爸共享位置以便确认安全；如需暂停，可通过家长密码或远程申请协商暂停。
+        </p>
+
+        <div class="lock-row">
+          <div>
+            <div style="font-size:13px; font-weight:700;" data-i18n="gpsSwitchLbl">GPS 实时位置共享</div>
+            <div style="font-size:11px; color:var(--muted);" id="pauseTimerText" data-i18n="gpsProtectedHint">受家长双重授权保护</div>
+          </div>
+          <button class="switch-pill switch-on" id="gpsToggleBtn" onclick="handleProtectedAction('pause')">已开启 · 点击管理</button>
+        </div>
+
+        <div class="lock-row" style="margin-bottom:0;">
+          <div>
+            <div style="font-size:13px; font-weight:700;" data-i18n="familyLinkLbl">家庭连接码绑定</div>
+            <div style="font-size:11px; color:var(--muted);" id="currentCodeDisplay">当前连接码: LOVE88</div>
+          </div>
+          <button class="btn btn-outline btn-sm" onclick="handleProtectedAction('disconnect')" data-i18n="disconnectBtn">断开连接</button>
+        </div>
+      </div>
+
+      <!-- One-Tap Check-In -->
+      <div class="card">
+        <div class="card-title" data-i18n="checkinTitle">💌 一键发送行程报平安</div>
+        <div class="checkin-grid">
+          <button class="checkin-btn" onclick="sendCheckin('🏫 已安全到达学校', '🏫 Arrived safely at school')">
+            <span class="emoji">🏫</span>
+            <span class="label" data-i18n="chkSchool">已到学校</span>
+          </button>
+          <button class="checkin-btn" onclick="sendCheckin('🚌 正在放学回家路上', '🚌 On the way home')">
+            <span class="emoji">🚌</span>
+            <span class="label" data-i18n="chkWay">正在回家</span>
+          </button>
+          <button class="checkin-btn" onclick="sendCheckin('🏠 已安全回到家啦', '🏠 Arrived home safely')">
+            <span class="emoji">🏠</span>
+            <span class="label" data-i18n="chkHome">已安全到家</span>
+          </button>
+          <button class="checkin-btn" onclick="sendCheckin('📚 在补习班/图书馆学习', '📚 At tuition / library')">
+            <span class="emoji">📚</span>
+            <span class="label" data-i18n="chkStudy">在补习/图书馆</span>
+          </button>
+        </div>
+        <button class="btn btn-danger btn-block" style="margin-top:12px; padding:12px;" onclick="triggerSOS()" data-i18n="sosBtn">
+          🆘 紧急情况 · 一键发送位置求助
+        </button>
+      </div>
+    </div>
+
+    <!-- Shared Timeline Card -->
+    <div class="card">
+      <div class="card-title" data-i18n="timelineTitle">🕒 今日行程与安全记录</div>
+      <div id="timelineList"></div>
+    </div>
+  </div>
+
+  <!-- Setup Modal (Family Code & Firebase URL) -->
+  <div class="modal-backdrop" id="setupModal">
+    <div class="modal">
+      <div class="card-title" data-i18n="setupModalTitle">⚙️ 家庭连接与跨手机云端设置</div>
+      <div style="margin-bottom:10px;">
+        <label style="font-size:12px; font-weight:700; display:block; margin-bottom:4px;" data-i18n="familyCodeLbl">6 位家庭连接码（爸爸和女儿填相同代码）</label>
+        <input type="text" id="familyCodeInput" class="input" maxlength="10" placeholder="LOVE88" />
+      </div>
+      <div style="margin-bottom:10px;">
+        <label style="font-size:12px; font-weight:700; display:block; margin-bottom:4px;" data-i18n="firebaseUrlLbl">Firebase 实时数据库网址（跨手机必填）</label>
+        <input type="text" id="firebaseUrlInput" class="input" placeholder="https://xxx-default-rtdb.firebaseio.com" />
+        <p style="font-size:11px; color:var(--muted); margin-top:4px;" data-i18n="firebaseHint">留空则使用本机演示模式；填入 Firebase 网址即可实现两部手机 4G/5G 实时同步。</p>
+      </div>
+      <div style="margin-bottom:12px; display:flex; align-items:center; gap:8px;">
+        <input type="checkbox" id="demoModeCheck" />
+        <label for="demoModeCheck" style="font-size:12px; font-weight:600;" data-i18n="demoModeLbl">开启单机模拟演示模式（模拟移动轨迹）</label>
+      </div>
+      <div style="display:flex; gap:8px;">
+        <button class="btn btn-primary" style="flex:1" onclick="saveSetup()" data-i18n="saveSetupBtn">保存并连接</button>
+        <button class="btn btn-outline" onclick="closeModal('setupModal')" data-i18n="cancelBtn">取消</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Parental Lock Modal (PIN or Remote Approval) -->
+  <div class="modal-backdrop" id="lockModal">
+    <div class="modal">
+      <div class="card-title" id="lockModalTitle">🔒 需要家长授权</div>
+      <div class="modal-tabs">
+        <button class="modal-tab active" id="tabPinMode" onclick="switchLockTab('pin')" data-i18n="pinTabLbl">🔑 家长密码验证</button>
+        <button class="modal-tab" id="tabRemoteMode" onclick="switchLockTab('remote')" data-i18n="remoteTabLbl">📲 远程向家长申请</button>
+      </div>
+
+      <!-- Mode 1: PIN -->
+      <div id="lockPinPane">
+        <p style="font-size:12px; color:var(--muted); margin-bottom:8px;" data-i18n="enterPinPrompt">若家长在身边，请由家长输入 4 位安全密码：</p>
+        <input type="password" maxlength="4" id="unlockPinInput" class="input" placeholder="••••" style="text-align:center; font-size:18px; letter-spacing:6px; margin-bottom:10px;" />
+        <button class="btn btn-primary btn-block" onclick="verifyPinAction()" data-i18n="confirmUnlockBtn">验证并执行</button>
+      </div>
+
+      <!-- Mode 2: Remote Approval -->
+      <div id="lockRemotePane" class="hidden">
+        <label style="font-size:12px; font-weight:700; display:block; margin-bottom:4px;" data-i18n="reasonLbl">暂停原因</label>
+        <select id="pauseReasonSelect" class="input" style="margin-bottom:8px;">
+          <option value="已安全在家休息 | Resting safely at home">已安全在家休息 | Resting at home</option>
+          <option value="手机电量低省电 | Low battery saving">手机电量低省电 | Low battery</option>
+          <option value="在学校上课/考试 | In class / exam">在学校上课/考试 | In class / exam</option>
+        </select>
+        <label style="font-size:12px; font-weight:700; display:block; margin-bottom:4px;" data-i18n="durationLbl">申请暂停时长</label>
+        <select id="pauseDurationSelect" class="input" style="margin-bottom:10px;">
+          <option value="30">30 分钟后自动恢复 | Auto-resume in 30m</option>
+          <option value="60" selected>1 小时后自动恢复 | Auto-resume in 1h</option>
+          <option value="120">2 小时后自动恢复 | Auto-resume in 2h</option>
+        </select>
+        <button class="btn btn-primary btn-block" onclick="sendRemoteRequest()" data-i18n="sendReqBtn">发送申请给家长审批</button>
+      </div>
+
+      <button class="btn btn-outline btn-block" style="margin-top:8px;" onclick="closeModal('lockModal')" data-i18n="cancelBtn">取消</button>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    // --- State & Storage ---
+    let lang = localStorage.getItem('sl_lang') || 'zh';
+    let role = localStorage.getItem('sl_role') || 'parent';
+    let familyCode = localStorage.getItem('sl_code') || 'LOVE88';
+    let firebaseUrl = (localStorage.getItem('sl_fb_url') || '').replace(/\/+$/, '');
+    let demoMode = localStorage.getItem('sl_demo') === 'true';
+    let pendingAction = 'pause';
+    let nativeWatcherId = null;
+    let webWatchId = null;
+
+    let state = {
+      lat: 2.0468,
+      lng: 102.5689,
+      updatedAt: new Date().toLocaleTimeString(),
+      sharingActive: true,
+      pauseUntil: 0,
+      parentPin: localStorage.getItem('sl_pin') || '1234',
+      pendingRequest: null,
+      logs: [
+        { time: '07:30', zh: '🛡️ 守护星已启动后台安全守护', en: '🛡️ SafeLink background guard started' },
+        { time: '07:45', zh: '🏫 已安全到达学校', en: '🏫 Arrived safely at school' }
+      ]
+    };
+
+    const i18n = {
+      zh: {
+        appTitle: '守护星 SafeLink',
+        appSub: '透明信任 · 双向守护家庭安全',
+        syncSetupBtn: '⚙️ 连接与云端设置',
+        parentTab: '👨‍👧 家长视图 · 守护',
+        daughterTab: '👧 女儿端 · 报平安',
+        reqAlertTitle: '🔔 女儿申请暂时关闭定位',
+        approveBtn: '✅ 批准请求',
+        rejectBtn: '❌ 拒绝申请',
+        liveMapTitle: '📍 实时安全定位',
+        lastUpdateLbl: '最后更新时间',
+        sharingStateLbl: '当前守护状态',
+        navBtn: '🗺️ Google Maps 导航过去',
+        refreshBtn: '🔄 刷新',
+        pinCardTitle: '🔐 家长授权密码 (PIN)',
+        pinCardDesc: '女儿端关闭定位或断开家庭连接时，需输入此 4 位密码或发送远程审批申请。',
+        savePinBtn: '保存新密码',
+        daughterStatusTitle: '🌸 我的安全守护状态',
+        transparencyNote: '透明约定：开启时仅向爸爸共享位置以便确认安全；如需暂停，可通过家长密码或远程申请协商暂停。',
+        gpsSwitchLbl: 'GPS 实时位置共享',
+        gpsProtectedHint: '受家长双重授权保护',
+        familyLinkLbl: '家庭连接码绑定',
+        disconnectBtn: '断开连接',
+        checkinTitle: '💌 一键发送行程报平安',
+        chkSchool: '已到学校',
+        chkWay: '正在回家',
+        chkHome: '已安全到家',
+        chkStudy: '在补习/图书馆',
+        sosBtn: '🆘 紧急情况 · 一键发送位置求助',
+        timelineTitle: '🕒 今日行程与安全记录',
+        setupModalTitle: '⚙️ 家庭连接与跨手机云端设置',
+        familyCodeLbl: '6 位家庭连接码（爸爸和女儿填相同代码）',
+        firebaseUrlLbl: 'Firebase 实时数据库网址（跨手机必填）',
+        firebaseHint: '留空则使用本机演示模式；填入 Firebase 网址即可实现两部手机 4G/5G 实时同步。',
+        demoModeLbl: '开启单机模拟演示模式（模拟移动轨迹）',
+        saveSetupBtn: '保存并连接',
+        cancelBtn: '取消',
+        pinTabLbl: '🔑 家长密码验证',
+        remoteTabLbl: '📲 远程向家长申请',
+        enterPinPrompt: '若家长在身边，请由家长输入 4 位安全密码：',
+        confirmUnlockBtn: '验证并执行',
+        reasonLbl: '暂停原因',
+        durationLbl: '申请暂停时长',
+        sendReqBtn: '发送申请给家长审批'
+      },
+      en: {
+        appTitle: 'SafeLink Family',
+        appSub: 'Transparent Trust · Mutual Safety Guard',
+        syncSetupBtn: '⚙️ Sync & Cloud Setup',
+        parentTab: '👨‍👧 Parent · Guardian',
+        daughterTab: '👧 Daughter · Check-in',
+        reqAlertTitle: '🔔 Daughter Requested Location Pause',
+        approveBtn: '✅ Approve',
+        rejectBtn: '❌ Reject',
+        liveMapTitle: '📍 Live Safety Location',
+        lastUpdateLbl: 'Last Updated',
+        sharingStateLbl: 'Guard Status',
+        navBtn: '🗺️ Navigate via Google Maps',
+        refreshBtn: '🔄 Refresh',
+        pinCardTitle: '🔐 Parent Authorization PIN',
+        pinCardDesc: 'Required when pausing GPS sharing or disconnecting the family link on daughter’s phone.',
+        savePinBtn: 'Save PIN',
+        daughterStatusTitle: '🌸 My Safety Guard Status',
+        transparencyNote: 'Mutual Agreement: Location is shared with Dad only for safety. Pausing requires Parent PIN or remote approval.',
+        gpsSwitchLbl: 'Real-Time GPS Sharing',
+        gpsProtectedHint: 'Protected by Dual Parental Lock',
+        familyLinkLbl: 'Family Pairing Code',
+        disconnectBtn: 'Disconnect',
+        checkinTitle: '💌 One-Tap Safety Check-In',
+        chkSchool: 'At School',
+        chkWay: 'Heading Home',
+        chkHome: 'Home Safely',
+        chkStudy: 'At Tuition/Library',
+        sosBtn: '🆘 EMERGENCY · Send Live SOS Location',
+        timelineTitle: '🕒 Today’s Journey & Safety Log',
+        setupModalTitle: '⚙️ Family Code & Cloud Sync Setup',
+        familyCodeLbl: '6-Digit Family Code (Same on both phones)',
+        firebaseUrlLbl: 'Firebase Realtime Database URL (For cross-phone sync)',
+        firebaseHint: 'Leave blank for local demo; paste your Firebase URL for real-time 4G/5G sync across phones.',
+        demoModeLbl: 'Enable Local Demo Mode (Simulated movement)',
+        saveSetupBtn: 'Save & Connect',
+        cancelBtn: 'Cancel',
+        pinTabLbl: '🔑 Parent PIN',
+        remoteTabLbl: '📲 Remote Request',
+        enterPinPrompt: 'If parent is nearby, enter the 4-digit Parent PIN:',
+        confirmUnlockBtn: 'Verify & Proceed',
+        reasonLbl: 'Reason for Pause',
+        durationLbl: 'Pause Duration',
+        sendReqBtn: 'Send Request to Parent'
+      }
+    };
+
+    // --- Map Initialization ---
+    const map = L.map('map').setView([state.lat, state.lng], 15);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      attribution: '&copy; OpenStreetMap'
+    }).addTo(map);
+    const marker = L.marker([state.lat, state.lng]).addTo(map);
+
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.style.display = 'block';
+      setTimeout(() => { el.style.display = 'none'; }, 2800);
+    }
+
+    function toggleLang() {
+      lang = lang === 'zh' ? 'en' : 'zh';
+      localStorage.setItem('sl_lang', lang);
+      applyTranslations();
+      renderUI();
+    }
+
+    function applyTranslations() {
+      document.getElementById('langBtn').textContent = lang === 'zh' ? 'English' : '中文';
+      document.querySelectorAll('[data-i18n]').forEach(el => {
+        const key = el.getAttribute('data-i18n');
+        if (i18n[lang][key]) el.textContent = i18n[lang][key];
+      });
+    }
+
+    function switchRole(newRole) {
+      role = newRole;
+      localStorage.setItem('sl_role', role);
+      document.getElementById('tabParent').classList.toggle('active', role === 'parent');
+      document.getElementById('tabDaughter').classList.toggle('active', role === 'daughter');
+      document.getElementById('parentView').classList.toggle('hidden', role !== 'parent');
+      document.getElementById('daughterView').classList.toggle('hidden', role !== 'daughter');
+      if (role === 'parent') {
+        setTimeout(() => map.invalidateSize(), 150);
+        stopTracking();
+      } else {
+        startTracking();
+      }
+      renderUI();
+    }
+
+    // --- Cloud Sync (Firebase REST API) ---
+    async function pushCloudState() {
+      localStorage.setItem('sl_state_' + familyCode, JSON.stringify(state));
+      if (!firebaseUrl) return;
+      try {
+        await fetch(`${firebaseUrl}/families/${encodeURIComponent(familyCode)}.json`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(state)
+        });
+      } catch (e) {
+        console.warn('Cloud push failed:', e);
+      }
+    }
+
+    async function fetchCloudState(manual = false) {
+      if (!firebaseUrl) {
+        const cached = localStorage.getItem('sl_state_' + familyCode);
+        if (cached) state = { ...state, ...JSON.parse(cached) };
+        renderUI();
+        if (manual) showToast(lang === 'zh' ? '已刷新本地状态' : 'Local state refreshed');
+        return;
+      }
+      try {
+        const res = await fetch(`${firebaseUrl}/families/${encodeURIComponent(familyCode)}.json`);
+        const data = await res.json();
+        if (data) {
+          state = { ...state, ...data };
+          renderUI();
+          if (manual) showToast(lang === 'zh' ? '已从云端同步最新位置' : 'Synced latest location from cloud');
+        }
+      } catch (e) {
+        console.warn('Cloud fetch failed:', e);
+      }
+    }
+
+    // --- Native Capacitor Background Geolocation + Web Fallback ---
+    async function startTracking() {
+      if (!state.sharingActive) return;
+      const BgGeo = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.BackgroundGeolocation;
+
+      if (BgGeo && !nativeWatcherId) {
+        try {
+          nativeWatcherId = await BgGeo.addWatcher(
+            {
+              backgroundMessage: '守护星 SafeLink 正在后台守护您的安全 | SafeLink protecting your journey',
+              backgroundTitle: '守护星 SafeLink 定位守护中',
+              requestPermissions: true,
+              stale: false,
+              distanceFilter: 15
+            },
+            (location, error) => {
+              if (error) return;
+              if (location && state.sharingActive) {
+                updateCoordinates(location.latitude, location.longitude);
+              }
+            }
+          );
+          document.getElementById('bgBadge').textContent = lang === 'zh' ? '🟢 原生后台锁屏守护运行中' : '🟢 Native Background GPS Active';
+        } catch (err) {
+          console.warn('Native BgGeo fallback to web:', err);
+        }
+      } else if (!BgGeo && navigator.geolocation && !webWatchId) {
+        webWatchId = navigator.geolocation.watchPosition(
+          pos => {
+            if (state.sharingActive) updateCoordinates(pos.coords.latitude, pos.coords.longitude);
+          },
+          err => console.warn(err),
+          { enableHighAccuracy: true, maximumAge: 10000 }
+        );
+      }
+    }
+
+    async function stopTracking() {
+      const BgGeo = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.BackgroundGeolocation;
+      if (BgGeo && nativeWatcherId) {
+        await BgGeo.removeWatcher({ id: nativeWatcherId });
+        nativeWatcherId = null;
+      }
+      if (webWatchId) {
+        navigator.geolocation.clearWatch(webWatchId);
+        webWatchId = null;
+      }
+    }
+
+    function updateCoordinates(lat, lng) {
+      state.lat = Number(lat.toFixed(6));
+      state.lng = Number(lng.toFixed(6));
+      state.updatedAt = new Date().toLocaleTimeString();
+      pushCloudState();
+      renderUI();
+    }
+
+    // --- Daughter Check-in & SOS ---
+    function addLog(zh, en) {
+      const now = new Date();
+      const timeStr = now.toTimeString().slice(0, 5);
+      state.logs.unshift({ time: timeStr, zh, en });
+      if (state.logs.length > 20) state.logs.pop();
+    }
+
+    function sendCheckin(zh, en) {
+      addLog(zh, en);
+      state.updatedAt = new Date().toLocaleTimeString();
+      pushCloudState();
+      renderUI();
+      showToast(lang === 'zh' ? '已发送报平安通知给爸爸！' : 'Safety check-in sent to Dad!');
+    }
+
+    function triggerSOS() {
+      addLog('🆘 紧急求助！女儿触发了 SOS 位置警报', '🆘 EMERGENCY! Daughter triggered SOS alert');
+      state.sharingActive = true;
+      state.updatedAt = new Date().toLocaleTimeString();
+      pushCloudState();
+      renderUI();
+      alert(lang === 'zh' ? '已向家长发送最高优先级 SOS 位置警报！' : 'High-priority SOS location alert sent to parent!');
+    }
+
+    // --- Dual-Mode Parental Lock ---
+    function handleProtectedAction(action) {
+      pendingAction = action;
+      if (!state.sharingActive && action === 'pause') {
+        // Re-enabling sharing does not require password
+        state.sharingActive = true;
+        state.pauseUntil = 0;
+        addLog('🟢 女儿已重新开启实时位置共享', '🟢 Daughter resumed live GPS sharing');
+        startTracking();
+        pushCloudState();
+        renderUI();
+        showToast(lang === 'zh' ? '已恢复实时位置守护' : 'Live GPS guard resumed');
+        return;
+      }
+      document.getElementById('unlockPinInput').value = '';
+      switchLockTab('pin');
+      document.getElementById('lockModal').classList.add('open');
+    }
+
+    function switchLockTab(tab) {
+      document.getElementById('tabPinMode').classList.toggle('active', tab === 'pin');
+      document.getElementById('tabRemoteMode').classList.toggle('active', tab === 'remote');
+      document.getElementById('lockPinPane').classList.toggle('hidden', tab !== 'pin');
+      document.getElementById('lockRemotePane').classList.toggle('hidden', tab !== 'remote');
+    }
+
+    function verifyPinAction() {
+      const entered = document.getElementById('unlockPinInput').value.trim();
+      if (entered !== state.parentPin) {
+        showToast(lang === 'zh' ? '❌ 家长授权密码错误' : '❌ Incorrect Parent PIN');
+        return;
+      }
+      closeModal('lockModal');
+      if (pendingAction === 'pause') {
+        state.sharingActive = false;
+        stopTracking();
+        addLog('⏸️ 经家长现场密码授权，已暂停位置共享', '⏸️ Location paused via Parent PIN');
+        pushCloudState();
+        renderUI();
+        showToast(lang === 'zh' ? '已通过家长密码暂停共享' : 'Paused via Parent PIN');
+      } else if (pendingAction === 'disconnect') {
+        familyCode = 'UNLINKED';
+        localStorage.setItem('sl_code', familyCode);
+        showToast(lang === 'zh' ? '已断开家庭连接' : 'Family link disconnected');
+        renderUI();
+      }
+    }
+
+    function sendRemoteRequest() {
+      const reason = document.getElementById('pauseReasonSelect').value;
+      const mins = parseInt(document.getElementById('pauseDurationSelect').value, 10);
+      state.pendingRequest = {
+        action: pendingAction,
+        reason,
+        mins,
+        requestedAt: new Date().toTimeString().slice(0, 5)
+      };
+      addLog(`📩 女儿申请暂停定位 (${mins}分钟): ${reason}`, `📩 Daughter requested ${mins}m pause: ${reason}`);
+      pushCloudState();
+      closeModal('lockModal');
+      renderUI();
+      showToast(lang === 'zh' ? '申请已发送，等待爸爸批准' : 'Request sent, awaiting Dad’s approval');
+    }
+
+    function respondRequest(approved) {
+      if (!state.pendingRequest) return;
+      const req = state.pendingRequest;
+      state.pendingRequest = null;
+      if (approved) {
+        if (req.action === 'pause') {
+          state.sharingActive = false;
+          state.pauseUntil = Date.now() + req.mins * 60 * 1000;
+          addLog(`✅ 家长已批准暂停定位 (${req.mins}分钟后自动恢复)`, `✅ Parent approved ${req.mins}m pause`);
+        } else {
+          familyCode = 'UNLINKED';
+          localStorage.setItem('sl_code', familyCode);
+        }
+      } else {
+        addLog('❌ 家长已拒绝暂停定位申请，继续保持安全守护', '❌ Parent declined pause request; guard remains active');
+      }
+      pushCloudState();
+      renderUI();
+    }
+
+    function saveParentPin() {
+      const val = document.getElementById('parentPinInput').value.trim();
+      if (!/^\d{4}$/.test(val)) {
+        showToast(lang === 'zh' ? '请输入 4 位数字密码' : 'Please enter a 4-digit PIN');
+        return;
+      }
+      state.parentPin = val;
+      localStorage.setItem('sl_pin', val);
+      pushCloudState();
+      showToast(lang === 'zh' ? '✅ 家长安全密码已更新' : '✅ Parent PIN updated');
+    }
+
+    // --- Setup Modal ---
+    function openSetupModal() {
+      document.getElementById('familyCodeInput').value = familyCode;
+      document.getElementById('firebaseUrlInput').value = firebaseUrl;
+      document.getElementById('demoModeCheck').checked = demoMode;
+      document.getElementById('setupModal').classList.add('open');
+    }
+
+    function closeModal(id) {
+      document.getElementById(id).classList.remove('open');
+    }
+
+    function saveSetup() {
+      const code = document.getElementById('familyCodeInput').value.trim().toUpperCase();
+      const url = document.getElementById('firebaseUrlInput').value.trim().replace(/\/+$/, '');
+      demoMode = document.getElementById('demoModeCheck').checked;
+      if (code) {
+        familyCode = code;
+        localStorage.setItem('sl_code', familyCode);
+      }
+      firebaseUrl = url;
+      localStorage.setItem('sl_fb_url', firebaseUrl);
+      localStorage.setItem('sl_demo', demoMode);
+      closeModal('setupModal');
+      fetchCloudState(true);
+      renderUI();
+    }
+
+    function openGoogleMaps() {
+      window.open(`https://www.google.com/maps/search/?api=1&query=${state.lat},${state.lng}`, '_blank');
+    }
+
+    // --- Render UI ---
+    function renderUI() {
+      // Sync header
+      const dot = document.getElementById('syncDot');
+      const statusTxt = document.getElementById('syncStatusText');
+      if (firebaseUrl) {
+        dot.classList.remove('warn');
+        statusTxt.textContent = lang === 'zh' ? `云端已连接 · 码: ${familyCode}` : `Cloud Synced · Code: ${familyCode}`;
+      } else {
+        dot.classList.add('warn');
+        statusTxt.textContent = lang === 'zh' ? `本机模式 · 码: ${familyCode}` : `Local Mode · Code: ${familyCode}`;
+      }
+
+      // Map & Info
+      marker.setLatLng([state.lat, state.lng]);
+      map.panTo([state.lat, state.lng]);
+      document.getElementById('lastUpdateVal').textContent = state.updatedAt;
+      document.getElementById('sharingStateVal').textContent = state.sharingActive
+        ? (lang === 'zh' ? '🟢 实时守护中' : '🟢 Live Guard Active')
+        : (lang === 'zh' ? '⏸️ 已暂时暂停' : '⏸️ Temporarily Paused');
+      document.getElementById('gpsModeBadge').textContent = state.sharingActive
+        ? (lang === 'zh' ? 'GPS 守护中' : 'GPS Active')
+        : (lang === 'zh' ? '已暂停' : 'Paused');
+
+      // Parent PIN
+      document.getElementById('parentPinInput').value = state.parentPin;
+
+      // Approval Banner
+      const banner = document.getElementById('approvalBanner');
+      if (state.pendingRequest) {
+        banner.classList.remove('hidden');
+        document.getElementById('reqDetailText').textContent =
+          `${state.pendingRequest.reason} (${state.pendingRequest.mins} min · ${state.pendingRequest.requestedAt})`;
+      } else {
+        banner.classList.add('hidden');
+      }
+
+      // Daughter controls
+      const toggleBtn = document.getElementById('gpsToggleBtn');
+      toggleBtn.className = 'switch-pill ' + (state.sharingActive ? 'switch-on' : 'switch-off');
+      toggleBtn.textContent = state.sharingActive
+        ? (lang === 'zh' ? '已开启 · 点击管理' : 'ON · Manage')
+        : (lang === 'zh' ? '已暂停 · 点击恢复' : 'PAUSED · Resume');
+      document.getElementById('currentCodeDisplay').textContent =
+        (lang === 'zh' ? '当前连接码: ' : 'Current Code: ') + familyCode;
+
+      // Timeline
+      const tl = document.getElementById('timelineList');
+      tl.innerHTML = state.logs.map(item => `
+        <div class="timeline-item">
+          <div class="tl-dot"></div>
+          <div>
+            <div style="font-weight:600;">${lang === 'zh' ? item.zh : item.en}</div>
+            <div class="tl-time">${item.time}</div>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    // --- Timers (Auto-resume, Cloud polling, Demo movement) ---
+    setInterval(() => {
+      // Check auto-resume timer
+      if (!state.sharingActive && state.pauseUntil > 0 && Date.now() >= state.pauseUntil) {
+        state.sharingActive = true;
+        state.pauseUntil = 0;
+        addLog('🔔 暂停时间已到，系统自动恢复 GPS 安全守护', '🔔 Pause expired; GPS guard auto-resumed');
+        if (role === 'daughter') startTracking();
+        pushCloudState();
+        renderUI();
+      }
+      // Demo simulation
+      if (demoMode && state.sharingActive) {
+        updateCoordinates(state.lat + (Math.random() - 0.48) * 0.0006, state.lng + (Math.random() - 0.48) * 0.0006);
+      }
+      // Parent polls cloud every 8 seconds
+      if (role === 'parent' && firebaseUrl) {
+        fetchCloudState(false);
+      }
+    }, 8000);
+
+    // Init
+    applyTranslations();
+    switchRole(role);
+    fetchCloudState(false);
+  </script>
+</body>
+</html>

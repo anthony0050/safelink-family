@@ -1,0 +1,14 @@
+{
+  "appId": "com.safelink.family",
+  "appName": "守护星 SafeLink",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "https"
+  },
+  "plugins": {
+    "BackgroundGeolocation": {
+      "backgroundMessage": "守护星 SafeLink 正在守护您的行程 | SafeLink is protecting your journey",
+      "backgroundTitle": "守护星 SafeLink 定位守护中"
+    }
+  }
+}
