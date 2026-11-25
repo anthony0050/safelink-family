@@ -18,7 +18,9 @@ const permissions = [
   'android.permission.ACCESS_BACKGROUND_LOCATION',
   'android.permission.FOREGROUND_SERVICE',
   'android.permission.FOREGROUND_SERVICE_LOCATION',
-  'android.permission.WAKE_LOCK'
+  'android.permission.WAKE_LOCK',
+  'android.permission.POST_NOTIFICATIONS',
+  'android.permission.VIBRATE'
 ];
 
 let additions = '';
@@ -35,7 +37,7 @@ if (!manifest.includes('android.hardware.location.gps')) {
 if (additions) {
   manifest = manifest.replace('<application', `${additions}\n    <application`);
   fs.writeFileSync(manifestPath, manifest, 'utf8');
-  console.log('Successfully injected background GPS & foreground service permissions into AndroidManifest.xml');
+  console.log('Successfully injected background GPS & notification permissions into AndroidManifest.xml');
 } else {
   console.log('All required permissions already present.');
 }

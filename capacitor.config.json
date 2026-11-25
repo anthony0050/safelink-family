@@ -7,8 +7,12 @@
   },
   "plugins": {
     "BackgroundGeolocation": {
-      "backgroundMessage": "守护星 SafeLink 正在守护您的行程 | SafeLink is protecting your journey",
-      "backgroundTitle": "守护星 SafeLink 定位守护中"
+      "backgroundMessage": "守护星 SafeLink 正在后台守护家庭安全 | SafeLink background guard active",
+      "backgroundTitle": "守护星 SafeLink 守护中"
+    },
+    "LocalNotifications": {
+      "smallIcon": "ic_stat_icon_config_sample",
+      "iconColor": "#EC4899"
     }
   }
 }
