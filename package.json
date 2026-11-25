@@ -9,6 +9,7 @@
   "dependencies": {
     "@capacitor-community/background-geolocation": "^1.2.21",
     "@capacitor/android": "^6.1.2",
+    "@capacitor/assets": "^3.0.5"
     "@capacitor/cli": "^6.1.2",
     "@capacitor/core": "^6.1.2"
   }
