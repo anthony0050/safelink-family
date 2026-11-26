@@ -10,7 +10,6 @@ if (!fs.existsSync(manifestPath)) {
   process.exit(1);
 }
 
-// 1. Update AndroidManifest.xml with permissions and native background service
 let manifest = fs.readFileSync(manifestPath, 'utf8');
 
 const permissions = [
@@ -49,15 +48,12 @@ if (!manifest.includes('SafeLinkGuardService')) {
             android:enabled="true"
             android:exported="false"
             android:stopWithTask="false"
-            android:foregroundServiceType="dataSync|location" />
+            android:foregroundServiceType="dataSync" />
     </application>`;
   manifest = manifest.replace('</application>', serviceXml);
 }
 
 fs.writeFileSync(manifestPath, manifest, 'utf8');
-console.log('Updated AndroidManifest.xml successfully.');
-
-// 2. Write Native Android Foreground Polling Service (survives screen lock & swiping away UI)
 fs.mkdirSync(javaPkgDir, { recursive: true });
 
 const guardServiceJava = `package com.safelink.family;
@@ -69,6 +65,7 @@ import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.ServiceInfo;
 import android.media.AudioAttributes;
 import android.media.RingtoneManager;
 import android.net.Uri;
@@ -97,24 +94,33 @@ public class SafeLinkGuardService extends Service {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
-        SharedPreferences prefs = getSharedPreferences("SafeLinkPrefs", MODE_PRIVATE);
-        String role = prefs.getString("role", "parent");
-        String title = "parent".equals(role)
-                ? "守护星 SafeLink · 家长后台守护中"
-                : "守护星 SafeLink · 安全位置守护中";
-        String text = "parent".equals(role)
-                ? "锁屏或退出界面后仍可实时接收女儿报平安与 SOS 警报"
-                : "正在后台保持家庭安全连接";
+        try {
+            SharedPreferences prefs = getSharedPreferences("SafeLinkPrefs", MODE_PRIVATE);
+            String role = prefs.getString("role", "parent");
+            String title = "parent".equals(role)
+                    ? "守护星 SafeLink · 家长后台守护中"
+                    : "守护星 SafeLink · 安全位置守护中";
+            String text = "parent".equals(role)
+                    ? "锁屏或退出界面后仍可实时接收女儿报平安与 SOS 警报"
+                    : "正在后台保持家庭安全连接";
 
-        Notification notification = buildServiceNotification(title, text);
-        startForeground(1001, notification);
+            Notification notification = buildServiceNotification(title, text);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(1001, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
+            } else {
+                startForeground(1001, notification);
+            }
 
-        if (!running) {
-            running = true;
-            workerThread = new Thread(this::pollLoop);
-            workerThread.start();
+            if (!running) {
+                running = true;
+                workerThread = new Thread(this::pollLoop);
+                workerThread.start();
+            }
+            return START_STICKY;
+        } catch (Exception e) {
+            stopSelf();
+            return START_NOT_STICKY;
         }
-        return START_STICKY;
     }
 
     private void pollLoop() {
@@ -162,7 +168,6 @@ public class SafeLinkGuardService extends Service {
         SharedPreferences.Editor editor = prefs.edit();
         boolean changed = false;
 
-        // 1. Check SOS Alert
         if (root.has("sosEvent") && !root.isNull("sosEvent")) {
             JSONObject sos = root.getJSONObject("sosEvent");
             boolean active = sos.optBoolean("active", false);
@@ -182,7 +187,6 @@ public class SafeLinkGuardService extends Service {
             }
         }
 
-        // 2. Check Pause Request
         if (root.has("pendingRequest") && !root.isNull("pendingRequest")) {
             JSONObject req = root.getJSONObject("pendingRequest");
             String reqKey = req.optString("requestedAt", "") + "_" + req.optInt("mins", 0);
@@ -202,7 +206,6 @@ public class SafeLinkGuardService extends Service {
             }
         }
 
-        // 3. Check New Check-in / Status Logs from Daughter
         if (root.has("logs") && !root.isNull("logs")) {
             JSONArray logs = root.getJSONArray("logs");
             if (logs.length() > 0) {
@@ -330,9 +333,7 @@ public class SafeLinkGuardService extends Service {
 `;
 
 fs.writeFileSync(path.join(javaPkgDir, 'SafeLinkGuardService.java'), guardServiceJava, 'utf8');
-console.log('Generated SafeLinkGuardService.java');
 
-// 3. Write MainActivity.java with JS Bridge to sync config to Native Service
 const mainActivityJava = `package com.safelink.family;
 
 import android.content.Intent;
@@ -346,35 +347,40 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        if (this.bridge != null && this.bridge.getWebView() != null) {
-            this.bridge.getWebView().addJavascriptInterface(new SafeLinkBridge(), "SafeLinkNative");
-        }
-        startGuardService();
+        try {
+            if (this.bridge != null && this.bridge.getWebView() != null) {
+                this.bridge.getWebView().addJavascriptInterface(new SafeLinkBridge(), "SafeLinkNative");
+            }
+        } catch (Exception ignored) {}
+        startGuardServiceSafely();
     }
 
-    private void startGuardService() {
-        Intent serviceIntent = new Intent(this, SafeLinkGuardService.class);
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            startForegroundService(serviceIntent);
-        } else {
-            startService(serviceIntent);
-        }
+    private void startGuardServiceSafely() {
+        try {
+            Intent serviceIntent = new Intent(this, SafeLinkGuardService.class);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                startForegroundService(serviceIntent);
+            } else {
+                startService(serviceIntent);
+            }
+        } catch (Exception ignored) {}
     }
 
     public class SafeLinkBridge {
         @JavascriptInterface
         public void syncConfig(String role, String familyCode, String firebaseUrl) {
-            SharedPreferences prefs = getSharedPreferences("SafeLinkPrefs", MODE_PRIVATE);
-            prefs.edit()
-                 .putString("role", role)
-                 .putString("familyCode", familyCode)
-                 .putString("firebaseUrl", firebaseUrl)
-                 .apply();
-            startGuardService();
+            try {
+                SharedPreferences prefs = getSharedPreferences("SafeLinkPrefs", MODE_PRIVATE);
+                prefs.edit()
+                     .putString("role", role)
+                     .putString("familyCode", familyCode)
+                     .putString("firebaseUrl", firebaseUrl)
+                     .apply();
+                startGuardServiceSafely();
+            } catch (Exception ignored) {}
         }
     }
 }
 `;
 
 fs.writeFileSync(path.join(javaPkgDir, 'MainActivity.java'), mainActivityJava, 'utf8');
-console.log('Generated MainActivity.java with SafeLinkNative JS bridge.');
