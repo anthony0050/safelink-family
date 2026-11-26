@@ -7,7 +7,7 @@
   },
   "plugins": {
     "BackgroundGeolocation": {
-      "backgroundMessage": "守护星 SafeLink 正在后台守护家庭安全 | SafeLink background guard active",
+      "backgroundMessage": "守护星 SafeLink 正在后台守护您的安全 | SafeLink background guard active",
       "backgroundTitle": "守护星 SafeLink 守护中"
     },
     "LocalNotifications": {

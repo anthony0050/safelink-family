@@ -1,11 +1,5 @@
-# 守护星 SafeLink Family v2 (含专属紫粉盾牌图标)
+# 守护星 SafeLink Family v3
 
-## 快速更新步骤（请务必按以下方式覆盖 GitHub 根目录）
-
-1. 将本压缩包解压到一个新文件夹中。
-2. **重要**：打开解压后的文件夹，全选**里面的所有内容**（`assets`、`scripts`、`www`、`.github`、`capacitor.config.json`、`package.json`、`README.md`），而不是拖动外层压缩包文件夹本身！
-3. 打开你的 GitHub 仓库 `safelink-family`：
-   - 如果仓库里之前不小心多出了 `SafeLink-Family-v2-Project` 子文件夹，建议先删除该多余文件夹。
-   - 点击 **Add file -> Upload files**，把刚才全选的内部文件拖入仓库根目录，点击 **Commit changes** 覆盖提交。
-4. 前往 **Actions** 标签页，等待最新一次编译变成绿色勾号后，在底部 **Artifacts** 下载 **SafeLink-Family-APK-v2**。
-5. 先卸载手机上的旧版 App，再安装新下载的 `app-debug.apk`，即可看到全新紫粉盾牌图标与全部 v2 升级功能。
+## 本次 v3 修复内容
+1. **修复批准暂停后出现 UNLINKED 的逻辑漏洞**：家长点击「批准请求」现在只会按申请时长暂停女儿端的 GPS 共享，6 位家庭连接码始终保持正常连接；远程审批仅限临时暂停定位，断开连接必须现场输入家长 PIN 码。
+2. **新增 Android 原生系统级后台守护服务 (`SafeLinkGuardService.java`)**：即使爸爸手机锁屏待机或从最近任务栏划掉退出界面，原生前台服务依然会在后台每 8 秒监听 Firebase，一旦女儿发送**报平安消息**、**暂停申请**或 **SOS 求助**，立即弹出系统通知并响铃震动。

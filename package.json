@@ -1,7 +1,7 @@
 {
   "name": "safelink-family",
-  "version": "2.1.0",
-  "description": "SafeLink Family v2 - Bilingual GPS Safety, Role Lock, Instant SOS & Custom Icon",
+  "version": "3.0.0",
+  "description": "SafeLink Family v3 - Native Background Guard Service, Fixed Pause Approval & Full Check-in Alerts",
   "main": "index.js",
   "scripts": {
     "build": "echo 'Static web assets ready in www/'"

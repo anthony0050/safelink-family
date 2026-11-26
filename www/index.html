@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>守护星 SafeLink v2</title>
+  <title>守护星 SafeLink v3</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <style>
@@ -173,7 +173,7 @@
           <div class="brand-icon">🛡️</div>
           <div>
             <h1 data-i18n="appTitle">守护星 SafeLink</h1>
-            <p data-i18n="appSub">安全守护 · 即时 SOS 警报</p>
+            <p data-i18n="appSub">原生后台守护 · 即时消息与 SOS 提醒</p>
           </div>
         </div>
         <button class="lang-btn" onclick="toggleLang()" id="langBtn">English</button>
@@ -187,10 +187,10 @@
       </div>
     </div>
 
-    <!-- Locked Device Role Indicator (No free switching on Daughter phone) -->
+    <!-- Locked Device Role Indicator -->
     <div class="role-banner">
       <span id="deviceRoleLabel">👨‍👧 当前设备：家长守护端</span>
-      <span class="role-pill" id="deviceLockBadge">🔒 身份已锁定</span>
+      <span class="role-pill" id="deviceLockBadge">🛡️ 家长权限</span>
     </div>
 
     <!-- PARENT VIEW -->
@@ -239,11 +239,11 @@
           <button class="btn btn-outline btn-sm" onclick="fetchCloudState(true)" data-i18n="refreshBtn">🔄 刷新</button>
         </div>
         <div style="margin-top:10px; display:flex; gap:8px;">
-          <button class="btn btn-outline btn-sm btn-block" onclick="testNotificationSound()" data-i18n="testAlertBtn">🔔 测试 SOS 提醒音与系统通知</button>
+          <button class="btn btn-outline btn-sm btn-block" onclick="testNotificationSound()" data-i18n="testAlertBtn">🔔 测试提醒音与系统通知</button>
         </div>
       </div>
 
-      <!-- Parent PIN Management (Masked by default) -->
+      <!-- Parent PIN Management -->
       <div class="card">
         <div class="card-title">
           <span data-i18n="pinCardTitle">🔐 家长授权密码 (PIN)</span>
@@ -271,7 +271,7 @@
         <div class="lock-row">
           <div>
             <div style="font-size:13px; font-weight:700;" data-i18n="gpsSwitchLbl">GPS 实时位置共享</div>
-            <div style="font-size:11px; color:var(--muted);" data-i18n="gpsProtectedHint">受家长双重授权保护</div>
+            <div style="font-size:11px; color:var(--muted);" id="pauseStatusSub" data-i18n="gpsProtectedHint">受家长双重授权保护</div>
           </div>
           <button class="switch-pill switch-on" id="gpsToggleBtn" onclick="handleProtectedAction('pause')">已开启 · 点击管理</button>
         </div>
@@ -322,7 +322,7 @@
     </div>
   </div>
 
-  <!-- Setup Modal (Protected by PIN if currently set to Daughter) -->
+  <!-- Setup Modal -->
   <div class="modal-backdrop" id="setupModal">
     <div class="modal">
       <div class="card-title" data-i18n="setupModalTitle">⚙️ 本机身份与云端同步设置</div>
@@ -397,6 +397,7 @@
     let demoMode = localStorage.getItem('sl_demo') === 'true';
     let lastNotifiedSosId = Number(localStorage.getItem('sl_last_sos_id') || 0);
     let lastNotifiedReqTime = localStorage.getItem('sl_last_req_time') || '';
+    let lastNotifiedLogSig = localStorage.getItem('sl_last_log_sig') || '';
     let pendingAction = 'pause';
     let nativeWatcherId = null;
     let webWatchId = null;
@@ -411,14 +412,14 @@
       pendingRequest: null,
       sosEvent: null,
       logs: [
-        { time: '07:30', zh: '🛡️ 守护星已启动安全守护', en: '🛡️ SafeLink guard started' }
+        { time: '07:30', zh: '🛡️ 守护星已启动安全守护', en: '🛡️ SafeLink guard started', sender: 'system' }
       ]
     };
 
     const i18n = {
       zh: {
         appTitle: '守护星 SafeLink',
-        appSub: '安全守护 · 即时 SOS 警报',
+        appSub: '原生后台守护 · 即时消息与 SOS 提醒',
         syncSetupBtn: '⚙️ 设备与云端设置',
         sosBannerTitle: '🚨 紧急 SOS 求助警报！',
         sosNavBtn: '📍 立即导航前往',
@@ -431,7 +432,7 @@
         sharingStateLbl: '当前守护状态',
         navBtn: '🗺️ Google Maps 导航过去',
         refreshBtn: '🔄 刷新',
-        testAlertBtn: '🔔 测试 SOS 提醒音与系统通知',
+        testAlertBtn: '🔔 测试提醒音与系统通知',
         pinCardTitle: '🔐 家长授权密码 (PIN)',
         pinCardDesc: '用于女儿端关闭定位、修改设备设置或切换身份验证（已启用掩码保护）。',
         savePinBtn: '保存密码',
@@ -466,7 +467,7 @@
       },
       en: {
         appTitle: 'SafeLink Family',
-        appSub: 'Mutual Safety · Instant SOS Alert',
+        appSub: 'Native Background Guard · Instant Alerts',
         syncSetupBtn: '⚙️ Device & Cloud Setup',
         sosBannerTitle: '🚨 EMERGENCY SOS ALERT!',
         sosNavBtn: '📍 Navigate Now',
@@ -479,7 +480,7 @@
         sharingStateLbl: 'Guard Status',
         navBtn: '🗺️ Navigate via Google Maps',
         refreshBtn: '🔄 Refresh',
-        testAlertBtn: '🔔 Test SOS Sound & System Notification',
+        testAlertBtn: '🔔 Test Sound & System Notification',
         pinCardTitle: '🔐 Parent Authorization PIN',
         pinCardDesc: 'Required on daughter’s phone to pause GPS, open settings, or switch device role.',
         savePinBtn: 'Save PIN',
@@ -520,6 +521,14 @@
     }).addTo(map);
     const marker = L.marker([state.lat, state.lng]).addTo(map);
 
+    function syncNativeBridge() {
+      if (window.SafeLinkNative && typeof window.SafeLinkNative.syncConfig === 'function') {
+        try {
+          window.SafeLinkNative.syncConfig(role, familyCode, firebaseUrl);
+        } catch (e) {}
+      }
+    }
+
     function showToast(msg) {
       const el = document.getElementById('toast');
       el.textContent = msg;
@@ -548,30 +557,33 @@
       }
     }
 
-    function playAlarmBeep() {
+    function playAlarmBeep(isUrgent = true) {
       try {
         const AudioCtx = window.AudioContext || window.webkitAudioContext;
         if (!AudioCtx) return;
         const ctx = new AudioCtx();
-        [0, 0.25, 0.5].forEach(delay => {
+        const pattern = isUrgent ? [0, 0.25, 0.5] : [0, 0.18];
+        pattern.forEach(delay => {
           const osc = ctx.createOscillator();
           const gain = ctx.createGain();
-          osc.type = 'sawtooth';
-          osc.frequency.setValueAtTime(880, ctx.currentTime + delay);
-          osc.frequency.exponentialRampToValueAtTime(1320, ctx.currentTime + delay + 0.18);
+          osc.type = isUrgent ? 'sawtooth' : 'sine';
+          osc.frequency.setValueAtTime(isUrgent ? 880 : 660, ctx.currentTime + delay);
+          osc.frequency.exponentialRampToValueAtTime(isUrgent ? 1320 : 880, ctx.currentTime + delay + 0.16);
           gain.gain.setValueAtTime(0.3, ctx.currentTime + delay);
-          gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + delay + 0.2);
+          gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + delay + 0.18);
           osc.connect(gain);
           gain.connect(ctx.destination);
           osc.start(ctx.currentTime + delay);
-          osc.stop(ctx.currentTime + delay + 0.2);
+          osc.stop(ctx.currentTime + delay + 0.18);
         });
       } catch (e) {}
     }
 
     async function fireSystemNotification(title, body, isUrgent = true) {
-      if (isUrgent) playAlarmBeep();
-      if (navigator.vibrate) navigator.vibrate([400, 150, 400, 150, 600]);
+      playAlarmBeep(isUrgent);
+      if (navigator.vibrate) {
+        navigator.vibrate(isUrgent ? [400, 150, 400, 150, 600] : [250, 100, 250]);
+      }
       const LocalNotif = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.LocalNotifications;
       if (LocalNotif) {
         try {
@@ -631,17 +643,18 @@
         lockBadge.textContent = lang === 'zh' ? '🛡️ 家长权限' : '🛡️ Parent Mode';
         setTimeout(() => map.invalidateSize(), 150);
         initNotifications();
-        startParentBackgroundKeepAlive();
       } else {
         roleLbl.textContent = lang === 'zh' ? '👧 当前设备：女儿安全端' : '👧 Device: Daughter Safety';
         lockBadge.textContent = lang === 'zh' ? '🔒 已锁定守护' : '🔒 Locked Guard';
         startDaughterTracking();
       }
+      syncNativeBridge();
       renderUI();
     }
 
     // --- Cloud Sync ---
     async function pushCloudState() {
+      if (!familyCode || familyCode === 'UNLINKED') return;
       localStorage.setItem('sl_state_' + familyCode, JSON.stringify(state));
       if (!firebaseUrl) return;
       try {
@@ -656,6 +669,7 @@
     }
 
     async function fetchCloudState(manual = false) {
+      if (!familyCode || familyCode === 'UNLINKED') return;
       if (!firebaseUrl) {
         const cached = localStorage.getItem('sl_state_' + familyCode);
         if (cached) state = { ...state, ...JSON.parse(cached) };
@@ -668,7 +682,14 @@
         const res = await fetch(`${firebaseUrl}/families/${encodeURIComponent(familyCode)}.json`);
         const data = await res.json();
         if (data) {
+          const prevSharing = state.sharingActive;
           state = { ...state, ...data };
+          // If daughter device sees parent approved pause, stop tracking immediately
+          if (role === 'daughter' && prevSharing && !state.sharingActive) {
+            stopTracking();
+          } else if (role === 'daughter' && !prevSharing && state.sharingActive) {
+            startDaughterTracking();
+          }
           checkIncomingAlerts();
           renderUI();
           if (manual) showToast(lang === 'zh' ? '已从云端同步最新状态' : 'Synced latest state from cloud');
@@ -702,11 +723,27 @@
           false
         );
       }
+      // 3. Check new check-in messages from daughter
+      if (state.logs && state.logs.length > 0) {
+        const latest = state.logs[0];
+        const sig = `${latest.time}|${latest.zh}`;
+        if (lastNotifiedLogSig && sig !== lastNotifiedLogSig && latest.sender === 'daughter') {
+          fireSystemNotification(
+            lang === 'zh' ? `💌 女儿报平安 (${latest.time})` : `💌 Daughter Check-In (${latest.time})`,
+            lang === 'zh' ? latest.zh : latest.en,
+            false
+          );
+        }
+        if (sig !== lastNotifiedLogSig) {
+          lastNotifiedLogSig = sig;
+          localStorage.setItem('sl_last_log_sig', sig);
+        }
+      }
     }
 
-    // --- Background Tracking (Daughter) & Background Keep-Alive (Parent) ---
+    // --- Background Tracking (Daughter) ---
     async function startDaughterTracking() {
-      if (!state.sharingActive) return;
+      if (!state.sharingActive || role !== 'daughter') return;
       const BgGeo = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.BackgroundGeolocation;
       if (BgGeo && !nativeWatcherId) {
         try {
@@ -740,28 +777,6 @@
       }
     }
 
-    async function startParentBackgroundKeepAlive() {
-      // Keeps Android WebView awake in background so parent receives SOS notifications even when screen is off
-      const BgGeo = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.BackgroundGeolocation;
-      if (BgGeo && !nativeWatcherId) {
-        try {
-          nativeWatcherId = await BgGeo.addWatcher(
-            {
-              backgroundMessage: '家长守护监听已开启 · 实时接收女儿 SOS 警报',
-              backgroundTitle: '守护星 SafeLink 家长监听中',
-              requestPermissions: true,
-              stale: true,
-              distanceFilter: 500
-            },
-            () => {
-              // Trigger immediate cloud check whenever background service wakes
-              fetchCloudState(false);
-            }
-          );
-        } catch (e) {}
-      }
-    }
-
     async function stopTracking() {
       const BgGeo = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.BackgroundGeolocation;
       if (BgGeo && nativeWatcherId) {
@@ -783,14 +798,14 @@
     }
 
     // --- Daughter Check-In & SOS ---
-    function addLog(zh, en) {
+    function addLog(zh, en, sender = 'daughter') {
       const timeStr = new Date().toTimeString().slice(0, 5);
-      state.logs.unshift({ time: timeStr, zh, en });
+      state.logs.unshift({ time: timeStr, zh, en, sender });
       if (state.logs.length > 25) state.logs.pop();
     }
 
     function sendCheckin(zh, en) {
-      addLog(zh, en);
+      addLog(zh, en, 'daughter');
       state.updatedAt = new Date().toLocaleTimeString();
       pushCloudState();
       renderUI();
@@ -808,7 +823,7 @@
       };
       state.sharingActive = true;
       state.updatedAt = new Date().toLocaleTimeString();
-      addLog('🆘 紧急求助！女儿触发了 SOS 位置警报', '🆘 EMERGENCY! Daughter triggered SOS alert');
+      addLog('🆘 紧急求助！女儿触发了 SOS 位置警报', '🆘 EMERGENCY! Daughter triggered SOS alert', 'daughter');
       pushCloudState();
       renderUI();
       document.getElementById('whatsappSosBtn').classList.remove('hidden');
@@ -826,13 +841,13 @@
     function acknowledgeSOS() {
       if (state.sosEvent) {
         state.sosEvent.active = false;
-        addLog('✅ 家长已确认收到 SOS 警报并正在处理', '✅ Parent acknowledged SOS alert');
+        addLog('✅ 家长已确认收到 SOS 警报并正在处理', '✅ Parent acknowledged SOS alert', 'parent');
         pushCloudState();
         renderUI();
       }
     }
 
-    // --- Protected Actions (Pause, Disconnect, or Open Setup on Daughter Phone) ---
+    // --- Protected Actions ---
     function requestOpenSetup() {
       if (role === 'daughter') {
         pendingAction = 'open_setup';
@@ -850,7 +865,7 @@
       if (!state.sharingActive && action === 'pause') {
         state.sharingActive = true;
         state.pauseUntil = 0;
-        addLog('🟢 女儿已重新开启实时位置共享', '🟢 Daughter resumed live GPS sharing');
+        addLog('🟢 女儿已重新开启实时位置共享', '🟢 Daughter resumed live GPS sharing', 'daughter');
         startDaughterTracking();
         pushCloudState();
         renderUI();
@@ -858,7 +873,12 @@
         return;
       }
       document.getElementById('unlockPinInput').value = '';
-      document.getElementById('lockModalTabs').classList.remove('hidden');
+      // Remote request is ONLY available for temporary GPS pause; disconnecting always requires Parent PIN
+      if (action === 'disconnect') {
+        document.getElementById('lockModalTabs').classList.add('hidden');
+      } else {
+        document.getElementById('lockModalTabs').classList.remove('hidden');
+      }
       switchLockTab('pin');
       document.getElementById('lockModal').classList.add('open');
     }
@@ -882,13 +902,14 @@
       } else if (pendingAction === 'pause') {
         state.sharingActive = false;
         stopTracking();
-        addLog('⏸️ 经家长现场密码授权，已暂停位置共享', '⏸️ Location paused via Parent PIN');
+        addLog('⏸️ 经家长现场密码授权，已暂停位置共享', '⏸️ Location paused via Parent PIN', 'system');
         pushCloudState();
         renderUI();
         showToast(lang === 'zh' ? '已通过家长密码暂停共享' : 'Paused via Parent PIN');
       } else if (pendingAction === 'disconnect') {
         familyCode = 'UNLINKED';
         localStorage.setItem('sl_code', familyCode);
+        syncNativeBridge();
         showToast(lang === 'zh' ? '已断开家庭连接' : 'Family link disconnected');
         renderUI();
       }
@@ -896,35 +917,34 @@
 
     function sendRemoteRequest() {
       const reason = document.getElementById('pauseReasonSelect').value;
-      const mins = parseInt(document.getElementById('pauseDurationSelect').value, 10);
+      const mins = parseInt(document.getElementById('pauseDurationSelect').value, 10) || 60;
       state.pendingRequest = {
-        action: pendingAction,
+        action: 'pause',
         reason,
         mins,
         requestedAt: new Date().toTimeString().slice(0, 5)
       };
-      addLog(`📩 女儿申请暂停定位 (${mins}分钟): ${reason}`, `📩 Daughter requested ${mins}m pause: ${reason}`);
+      addLog(`📩 女儿申请暂停定位 (${mins}分钟): ${reason}`, `📩 Daughter requested ${mins}m pause: ${reason}`, 'daughter');
       pushCloudState();
       closeModal('lockModal');
       renderUI();
       showToast(lang === 'zh' ? '申请已发送，等待爸爸批准' : 'Request sent, awaiting Dad’s approval');
     }
 
+    // FIXED: Never disconnect familyCode when approving a pause request!
     function respondRequest(approved) {
       if (!state.pendingRequest) return;
       const req = state.pendingRequest;
+      const mins = parseInt(req.mins, 10) || 60;
       state.pendingRequest = null;
       if (approved) {
-        if (req.action === 'pause') {
-          state.sharingActive = false;
-          state.pauseUntil = Date.now() + req.mins * 60 * 1000;
-          addLog(`✅ 家长已批准暂停定位 (${req.mins}分钟后自动恢复)`, `✅ Parent approved ${req.mins}m pause`);
-        } else {
-          familyCode = 'UNLINKED';
-          localStorage.setItem('sl_code', familyCode);
-        }
+        state.sharingActive = false;
+        state.pauseUntil = Date.now() + mins * 60 * 1000;
+        addLog(`✅ 家长已批准暂停定位 (${mins}分钟后自动恢复)`, `✅ Parent approved ${mins}m pause`, 'parent');
+        showToast(lang === 'zh' ? `已批准暂停 ${mins} 分钟，连接码保持正常` : `Approved ${mins}m pause`);
       } else {
-        addLog('❌ 家长已拒绝暂停定位申请，继续保持安全守护', '❌ Parent declined pause request; guard remains active');
+        addLog('❌ 家长已拒绝暂停定位申请，继续保持安全守护', '❌ Parent declined pause request; guard remains active', 'parent');
+        showToast(lang === 'zh' ? '已拒绝暂停定位申请' : 'Pause request declined');
       }
       pushCloudState();
       renderUI();
@@ -950,7 +970,7 @@
 
     function openSetupModal() {
       document.getElementById('deviceRoleSelect').value = role;
-      document.getElementById('familyCodeInput').value = familyCode;
+      document.getElementById('familyCodeInput').value = familyCode === 'UNLINKED' ? '' : familyCode;
       document.getElementById('firebaseUrlInput').value = firebaseUrl;
       document.getElementById('demoModeCheck').checked = demoMode;
       document.getElementById('setupModal').classList.add('open');
@@ -985,12 +1005,12 @@
     function renderUI() {
       const dot = document.getElementById('syncDot');
       const statusTxt = document.getElementById('syncStatusText');
-      if (firebaseUrl) {
+      if (firebaseUrl && familyCode && familyCode !== 'UNLINKED') {
         dot.classList.remove('warn');
         statusTxt.textContent = lang === 'zh' ? `云端已连接 · 码: ${familyCode}` : `Cloud Synced · Code: ${familyCode}`;
       } else {
         dot.classList.add('warn');
-        statusTxt.textContent = lang === 'zh' ? `本机模式 · 码: ${familyCode}` : `Local Mode · Code: ${familyCode}`;
+        statusTxt.textContent = lang === 'zh' ? `未连接云端 · 码: ${familyCode}` : `Offline · Code: ${familyCode}`;
       }
 
       marker.setLatLng([state.lat, state.lng]);
@@ -1048,12 +1068,12 @@
       `).join('');
     }
 
-    // Polling loop (every 5 seconds for faster SOS response)
+    // Foreground & Background polling loop
     setInterval(() => {
       if (!state.sharingActive && state.pauseUntil > 0 && Date.now() >= state.pauseUntil) {
         state.sharingActive = true;
         state.pauseUntil = 0;
-        addLog('🔔 暂停时间已到，系统自动恢复 GPS 安全守护', '🔔 Pause expired; GPS guard auto-resumed');
+        addLog('🔔 暂停时间已到，系统自动恢复 GPS 安全守护', '🔔 Pause expired; GPS guard auto-resumed', 'system');
         if (role === 'daughter') startDaughterTracking();
         pushCloudState();
         renderUI();
@@ -1061,10 +1081,16 @@
       if (demoMode && state.sharingActive && role === 'daughter') {
         updateCoordinates(state.lat + (Math.random() - 0.48) * 0.0006, state.lng + (Math.random() - 0.48) * 0.0006);
       }
-      if (role === 'parent' && firebaseUrl) {
+      if (firebaseUrl && familyCode && familyCode !== 'UNLINKED') {
         fetchCloudState(false);
       }
     }, 5000);
+
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) {
+        fetchCloudState(false);
+      }
+    });
 
     applyTranslations();
     applyLockedRole(role);
