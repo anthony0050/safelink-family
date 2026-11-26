@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>守护星 SafeLink v3</title>
+  <title>守护星 SafeLink v5.1</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <style>
@@ -20,7 +20,7 @@
       --danger: #EF4444;
     }
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif; }
-    body { background: linear-gradient(135deg, #F5F3FF 0%, #FCE7F3 100%); color: var(--text); min-height: 100vh; padding-bottom: 32px; }
+    body { background: linear-gradient(135deg, #F5F3FF 0%, #FCE7F3 100%); color: var(--text); min-height: 100vh; padding-bottom: 36px; }
     .container { max-width: 520px; margin: 0 auto; padding: 14px; }
 
     /* Header */
@@ -55,7 +55,7 @@
       padding: 5px 10px; font-size: 11px; font-weight: 700; cursor: pointer;
     }
 
-    /* Role Badge (Locked) */
+    /* Role Badge */
     .role-banner {
       background: white; border: 1px solid var(--border); border-radius: 14px;
       padding: 10px 14px; margin-bottom: 14px; display: flex; justify-content: space-between; align-items: center;
@@ -102,6 +102,7 @@
     .btn-danger { background: #EF4444; color: white; }
     .btn-white { background: white; color: #DC2626; }
     .btn-sm { padding: 7px 11px; font-size: 12px; border-radius: 10px; }
+    .btn-xs { padding: 5px 8px; font-size: 11px; border-radius: 8px; }
     .btn-block { width: 100%; }
 
     .input {
@@ -110,11 +111,23 @@
     }
     .input:focus { border-color: #8B5CF6; background: white; }
 
-    #map { height: 240px; width: 100%; border-radius: 14px; border: 1px solid #E9D5FF; z-index: 1; }
+    #map { height: 265px; width: 100%; border-radius: 14px; border: 1px solid #E9D5FF; z-index: 1; }
     .info-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
     .info-box { background: #FAF5FF; border-radius: 12px; padding: 10px; border: 1px solid #F3E8FF; }
     .info-label { font-size: 11px; color: var(--muted); }
     .info-val { font-size: 13px; font-weight: 700; color: #4C1D95; margin-top: 2px; }
+
+    /* Safe Zones List */
+    .zone-item {
+      display: flex; justify-content: space-between; align-items: center;
+      background: #FAF5FF; border: 1px solid #E9D5FF; border-radius: 12px;
+      padding: 10px 12px; margin-bottom: 8px;
+    }
+    .zone-item.active-zone {
+      background: #ECFDF5; border-color: #6EE7B7;
+    }
+    .zone-name { font-size: 13px; font-weight: 700; color: #4C1D95; }
+    .zone-meta { font-size: 11px; color: var(--muted); margin-top: 2px; }
 
     .checkin-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
     .checkin-btn {
@@ -140,6 +153,8 @@
     }
     .timeline-item:last-child { border-bottom: none; }
     .tl-dot { width: 10px; height: 10px; border-radius: 50%; background: #EC4899; margin-top: 5px; flex-shrink: 0; }
+    .tl-dot.silent { background: #10B981; }
+    .tl-dot.sos { background: #EF4444; }
     .tl-time { font-size: 11px; color: var(--muted); }
 
     .modal-backdrop {
@@ -173,7 +188,7 @@
           <div class="brand-icon">🛡️</div>
           <div>
             <h1 data-i18n="appTitle">守护星 SafeLink</h1>
-            <p data-i18n="appSub">原生后台守护 · 即时消息与 SOS 提醒</p>
+            <p data-i18n="appSub">电子围栏 · 实时轨迹 · 智能免打扰</p>
           </div>
         </div>
         <button class="lang-btn" onclick="toggleLang()" id="langBtn">English</button>
@@ -217,11 +232,11 @@
         </div>
       </div>
 
-      <!-- Live Map Card -->
+      <!-- Live Map & Real-Time Route Trail Card -->
       <div class="card">
         <div class="card-title">
-          <span data-i18n="liveMapTitle">📍 实时安全定位</span>
-          <span id="gpsModeBadge" style="font-size:11px; background:#F3E8FF; color:#7C3AED; padding:3px 8px; border-radius:999px;">GPS 守护中</span>
+          <span data-i18n="liveMapTitle">📍 实时位置与今日移动轨迹</span>
+          <span id="currentZoneBadge" style="font-size:11px; background:#F3E8FF; color:#7C3AED; padding:3px 8px; border-radius:999px;">检测中</span>
         </div>
         <div id="map"></div>
         <div class="info-grid">
@@ -230,17 +245,27 @@
             <div class="info-val" id="lastUpdateVal">--:--:--</div>
           </div>
           <div class="info-box">
-            <div class="info-label" data-i18n="sharingStateLbl">当前守护状态</div>
-            <div class="info-val" id="sharingStateVal">🟢 实时共享中</div>
+            <div class="info-label" data-i18n="trailPointsLbl">今日轨迹点数</div>
+            <div class="info-val" id="trailPointsVal">0 个坐标点</div>
           </div>
         </div>
         <div style="display:flex; gap:8px; margin-top:10px;">
-          <button class="btn btn-primary btn-sm" style="flex:1" onclick="openGoogleMaps()" data-i18n="navBtn">🗺️ Google Maps 导航过去</button>
+          <button class="btn btn-primary btn-sm" style="flex:1" onclick="openGoogleMaps()" data-i18n="navBtn">🗺️ Google Maps 导航</button>
+          <button class="btn btn-outline btn-sm" onclick="clearRouteTrail()" data-i18n="clearTrailBtn">🧹 清除旧轨迹</button>
           <button class="btn btn-outline btn-sm" onclick="fetchCloudState(true)" data-i18n="refreshBtn">🔄 刷新</button>
         </div>
-        <div style="margin-top:10px; display:flex; gap:8px;">
-          <button class="btn btn-outline btn-sm btn-block" onclick="testNotificationSound()" data-i18n="testAlertBtn">🔔 测试提醒音与系统通知</button>
+      </div>
+
+      <!-- Safe Zones (Geofencing) Management Card -->
+      <div class="card">
+        <div class="card-title">
+          <span data-i18n="safeZonesTitle">🏠 常用安全点 (电子围栏)</span>
+          <button class="btn btn-primary btn-xs" onclick="openAddZoneModal()" data-i18n="addZoneBtn">+ 添加安全点</button>
         </div>
+        <p style="font-size:12px; color:var(--muted); margin-bottom:10px;" data-i18n="safeZonesDesc">
+          到达安全点时发<strong>免打扰静音通知</strong>；离开安全点或原地出发时发<strong>有声提醒</strong>并自动绘制移动路线。
+        </p>
+        <div id="safeZonesList"></div>
       </div>
 
       <!-- Parent PIN Management -->
@@ -248,11 +273,11 @@
         <div class="card-title">
           <span data-i18n="pinCardTitle">🔐 家长授权密码 (PIN)</span>
         </div>
-        <p style="font-size:12px; color:var(--muted); margin-bottom:8px;" data-i18n="pinCardDesc">用于女儿端关闭定位、修改设备设置或切换身份验证（已启用掩码保护）。</p>
         <div style="display:flex; gap:8px; align-items:center;">
           <input type="password" maxlength="4" id="parentPinInput" class="input" placeholder="••••" style="max-width:120px; text-align:center; font-weight:700; letter-spacing:4px;" />
-          <button class="btn btn-outline btn-sm" onclick="togglePinVisibility()" id="togglePinBtn">👁️</button>
+          <button class="btn btn-outline btn-sm" onclick="togglePinVisibility()">👁️</button>
           <button class="btn btn-primary btn-sm" onclick="saveParentPin()" data-i18n="savePinBtn">保存密码</button>
+          <button class="btn btn-outline btn-sm" onclick="testNotificationSound()" data-i18n="testAlertBtn">🔔 测试警报</button>
         </div>
       </div>
     </div>
@@ -262,16 +287,21 @@
       <div class="card">
         <div class="card-title">
           <span data-i18n="daughterStatusTitle">🌸 我的安全守护状态</span>
-          <span id="bgBadge" style="font-size:11px; background:#FCE7F3; color:#DB2777; padding:3px 8px; border-radius:999px;">后台守护中</span>
+          <span id="daughterZoneBadge" style="font-size:11px; background:#FCE7F3; color:#DB2777; padding:3px 8px; border-radius:999px;">守护中</span>
         </div>
+        <div id="sweetGreetingBox" style="background:linear-gradient(135deg, #FDF2F8 0%, #F5F3FF 100%); border:1px solid #FBCFE8; border-radius:14px; padding:11px 12px; margin-bottom:12px; display:flex; align-items:center; justify-content:space-between; gap:8px;">
+          <div style="font-size:13px; font-weight:700; color:#BE185D;" id="sweetGreetingText">💖 “爸爸正在守护着你呢”</div>
+          <button class="btn btn-outline btn-xs" onclick="playRandomSweetGreeting()" data-i18n="replayVoiceBtn">🔊 再听一次</button>
+        </div>
+
         <p style="font-size:12px; color:var(--muted); margin-bottom:12px;" data-i18n="transparencyNote">
-          透明约定：开启时向爸爸共享位置以便确认安全；如需暂停，可通过家长密码或远程申请协商暂停。
+          透明约定：到达家里、学校等安全点时会自动静音告知爸爸；每晚 23:00 也会有温柔晚安语音提醒休息哦。
         </p>
 
         <div class="lock-row">
           <div>
             <div style="font-size:13px; font-weight:700;" data-i18n="gpsSwitchLbl">GPS 实时位置共享</div>
-            <div style="font-size:11px; color:var(--muted);" id="pauseStatusSub" data-i18n="gpsProtectedHint">受家长双重授权保护</div>
+            <div style="font-size:11px; color:var(--muted);" data-i18n="gpsProtectedHint">受家长双重授权保护</div>
           </div>
           <button class="switch-pill switch-on" id="gpsToggleBtn" onclick="handleProtectedAction('pause')">已开启 · 点击管理</button>
         </div>
@@ -289,25 +319,25 @@
       <div class="card">
         <div class="card-title" data-i18n="checkinTitle">💌 一键发送行程报平安</div>
         <div class="checkin-grid">
-          <button class="checkin-btn" onclick="sendCheckin('🏫 已安全到达学校', '🏫 Arrived safely at school')">
+          <button class="checkin-btn" onclick="sendCheckin('🏫 已安全到达学校', '🏫 Arrived safely at school', 'silent')">
             <span class="emoji">🏫</span>
-            <span class="label" data-i18n="chkSchool">已到学校</span>
+            <span class="label" data-i18n="chkSchool">已到学校 (静音)</span>
           </button>
-          <button class="checkin-btn" onclick="sendCheckin('🚌 正在放学回家路上', '🚌 On the way home')">
+          <button class="checkin-btn" onclick="sendCheckin('🚌 正在放学回家路上', '🚌 On the way home', 'alert')">
             <span class="emoji">🚌</span>
-            <span class="label" data-i18n="chkWay">正在回家</span>
+            <span class="label" data-i18n="chkWay">正在回家 (提醒)</span>
           </button>
-          <button class="checkin-btn" onclick="sendCheckin('🏠 已安全回到家啦', '🏠 Arrived home safely')">
+          <button class="checkin-btn" onclick="sendCheckin('🏠 已安全回到家啦', '🏠 Arrived home safely', 'silent')">
             <span class="emoji">🏠</span>
-            <span class="label" data-i18n="chkHome">已安全到家</span>
+            <span class="label" data-i18n="chkHome">已安全到家 (静音)</span>
           </button>
-          <button class="checkin-btn" onclick="sendCheckin('📚 在补习班/图书馆学习', '📚 At tuition / library')">
-            <span class="emoji">📚</span>
-            <span class="label" data-i18n="chkStudy">在补习/图书馆</span>
+          <button class="checkin-btn" onclick="sendCheckin('👵 已到达嫲嫲家', '👵 Arrived at Grandma’s', 'silent')">
+            <span class="emoji">👵</span>
+            <span class="label" data-i18n="chkGrandma">已到嫲嫲家 (静音)</span>
           </button>
         </div>
         <button class="btn btn-danger btn-block" style="margin-top:12px; padding:13px; font-size:14px;" onclick="triggerSOS()" data-i18n="sosBtn">
-          🆘 紧急情况 · 一键发送位置求助
+          🆘 紧急情况 · 一键发送有声 SOS 求助
         </button>
         <button id="whatsappSosBtn" class="btn btn-outline btn-block hidden" style="margin-top:8px;" onclick="sendWhatsAppSOS()" data-i18n="waSosBtn">
           💬 同时通过 WhatsApp 发送紧急定位链接
@@ -317,8 +347,45 @@
 
     <!-- Shared Timeline Card -->
     <div class="card">
-      <div class="card-title" data-i18n="timelineTitle">🕒 今日行程与安全记录</div>
+      <div class="card-title" data-i18n="timelineTitle">🕒 今日行程与围栏自动记录</div>
       <div id="timelineList"></div>
+    </div>
+  </div>
+
+  <!-- Add Safe Zone Modal -->
+  <div class="modal-backdrop" id="zoneModal">
+    <div class="modal">
+      <div class="card-title" data-i18n="addZoneModalTitle">📍 添加新的常用安全点</div>
+      <div style="margin-bottom:10px;">
+        <label style="font-size:12px; font-weight:700; display:block; margin-bottom:4px;" data-i18n="zonePresetLbl">快速选择或输入地点名称</label>
+        <div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:6px;">
+          <button type="button" class="btn btn-outline btn-xs" onclick="setZoneName('🏠 自己家 | Home')">🏠 自己家</button>
+          <button type="button" class="btn btn-outline btn-xs" onclick="setZoneName('👵 嫲嫲家 | Grandma')">👵 嫲嫲家</button>
+          <button type="button" class="btn btn-outline btn-xs" onclick="setZoneName('🏫 学校 | School')">🏫 学校</button>
+          <button type="button" class="btn btn-outline btn-xs" onclick="setZoneName('📚 补习中心 | Tuition')">📚 补习中心</button>
+        </div>
+        <input type="text" id="zoneNameInput" class="input" placeholder="例如：🏠 自己家 / 🏫 学校" />
+      </div>
+      <div style="margin-bottom:10px;">
+        <label style="font-size:12px; font-weight:700; display:block; margin-bottom:4px;" data-i18n="zoneCoordsLbl">坐标（默认填入女儿当前所在位置，也可手动修改）</label>
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px;">
+          <input type="number" step="any" id="zoneLatInput" class="input" placeholder="纬度 Lat" />
+          <input type="number" step="any" id="zoneLngInput" class="input" placeholder="经度 Lng" />
+        </div>
+        <button type="button" class="btn btn-outline btn-xs" style="margin-top:6px;" onclick="fillDaughterCurrentCoords()" data-i18n="useDaughterPosBtn">📌 设为女儿当前所在位置</button>
+      </div>
+      <div style="margin-bottom:12px;">
+        <label style="font-size:12px; font-weight:700; display:block; margin-bottom:4px;" data-i18n="zoneRadiusLbl">电子围栏半径（米）</label>
+        <select id="zoneRadiusSelect" class="input">
+          <option value="80">80 米（精准范围）</option>
+          <option value="150" selected>150 米（推荐 · 适合住宅/学校）</option>
+          <option value="300">300 米（大型校园/商场）</option>
+        </select>
+      </div>
+      <div style="display:flex; gap:8px;">
+        <button class="btn btn-primary" style="flex:1" onclick="saveNewSafeZone()" data-i18n="saveZoneBtn">保存安全点</button>
+        <button class="btn btn-outline" onclick="closeModal('zoneModal')" data-i18n="cancelBtn">取消</button>
+      </div>
     </div>
   </div>
 
@@ -390,7 +457,7 @@
   <div class="toast" id="toast"></div>
 
   <script>
-    let lang = localStorage.getItem('sl_lang') || 'zh';
+    let lang = localStorage.getItem('sl_lang') || ((navigator.language || '').toLowerCase().startsWith('en') ? 'en' : 'zh');
     let role = localStorage.getItem('sl_role') || 'parent';
     let familyCode = localStorage.getItem('sl_code') || 'LOVE88';
     let firebaseUrl = (localStorage.getItem('sl_fb_url') || '').replace(/\/+$/, '');
@@ -411,15 +478,23 @@
       parentPin: localStorage.getItem('sl_pin') || '1234',
       pendingRequest: null,
       sosEvent: null,
+      safeZones: [
+        { id: 'z1', name: '🏠 自己家 | Home', lat: 2.0468, lng: 102.5689, radius: 150 }
+      ],
+      currentZoneId: 'z1',
+      anchorLat: 2.0468,
+      anchorLng: 102.5689,
+      isMoving: false,
+      routeHistory: [],
       logs: [
-        { time: '07:30', zh: '🛡️ 守护星已启动安全守护', en: '🛡️ SafeLink guard started', sender: 'system' }
+        { time: '07:30', zh: '🛡️ 守护星已启动电子围栏与轨迹守护', en: '🛡️ SafeLink geofence & route guard started', sender: 'system', level: 'silent' }
       ]
     };
 
     const i18n = {
       zh: {
         appTitle: '守护星 SafeLink',
-        appSub: '原生后台守护 · 即时消息与 SOS 提醒',
+        appSub: '电子围栏 · 实时轨迹 · 智能免打扰',
         syncSetupBtn: '⚙️ 设备与云端设置',
         sosBannerTitle: '🚨 紧急 SOS 求助警报！',
         sosNavBtn: '📍 立即导航前往',
@@ -427,29 +502,38 @@
         reqAlertTitle: '🔔 女儿申请暂时关闭定位',
         approveBtn: '✅ 批准请求',
         rejectBtn: '❌ 拒绝申请',
-        liveMapTitle: '📍 实时安全定位',
+        liveMapTitle: '📍 实时位置与今日移动轨迹',
         lastUpdateLbl: '最后更新时间',
-        sharingStateLbl: '当前守护状态',
-        navBtn: '🗺️ Google Maps 导航过去',
+        trailPointsLbl: '今日轨迹点数',
+        navBtn: '🗺️ Google Maps 导航',
+        clearTrailBtn: '🧹 清除旧轨迹',
         refreshBtn: '🔄 刷新',
-        testAlertBtn: '🔔 测试提醒音与系统通知',
+        safeZonesTitle: '🏠 常用安全点 (电子围栏)',
+        addZoneBtn: '+ 添加安全点',
+        safeZonesDesc: '到达安全点时发免打扰静音通知；离开安全点或原地出发时发有声提醒并自动绘制移动路线。',
         pinCardTitle: '🔐 家长授权密码 (PIN)',
-        pinCardDesc: '用于女儿端关闭定位、修改设备设置或切换身份验证（已启用掩码保护）。',
         savePinBtn: '保存密码',
+        testAlertBtn: '🔔 测试警报',
         daughterStatusTitle: '🌸 我的安全守护状态',
-        transparencyNote: '透明约定：开启时向爸爸共享位置以便确认安全；如需暂停，可通过家长密码或远程申请协商暂停。',
+        transparencyNote: '透明约定：到达家里、学校等安全点时会自动静音告知爸爸；紧急情况可随时一键发送 SOS 求助。',
         gpsSwitchLbl: 'GPS 实时位置共享',
         gpsProtectedHint: '受家长双重授权保护',
         familyLinkLbl: '家庭连接码绑定',
         disconnectBtn: '断开连接',
         checkinTitle: '💌 一键发送行程报平安',
-        chkSchool: '已到学校',
-        chkWay: '正在回家',
-        chkHome: '已安全到家',
-        chkStudy: '在补习/图书馆',
-        sosBtn: '🆘 紧急情况 · 一键发送位置求助',
+        chkSchool: '已到学校 (静音)',
+        chkWay: '正在回家 (提醒)',
+        chkHome: '已安全到家 (静音)',
+        chkGrandma: '已到嫲嫲家 (静音)', replayVoiceBtn: '🔊 再听一次',
+        sosBtn: '🆘 紧急情况 · 一键发送有声 SOS 求助',
         waSosBtn: '💬 同时通过 WhatsApp 发送紧急定位链接',
-        timelineTitle: '🕒 今日行程与安全记录',
+        timelineTitle: '🕒 今日行程与围栏自动记录',
+        addZoneModalTitle: '📍 添加新的常用安全点',
+        zonePresetLbl: '快速选择或输入地点名称',
+        zoneCoordsLbl: '坐标（默认填入女儿当前所在位置，也可手动修改）',
+        useDaughterPosBtn: '📌 设为女儿当前所在位置',
+        zoneRadiusLbl: '电子围栏半径（米）',
+        saveZoneBtn: '保存安全点',
         setupModalTitle: '⚙️ 本机身份与云端同步设置',
         deviceRoleLbl: '本机设备角色（保存后将锁定界面）',
         familyCodeLbl: '6 位家庭连接码（两部手机填相同代码）',
@@ -467,7 +551,7 @@
       },
       en: {
         appTitle: 'SafeLink Family',
-        appSub: 'Native Background Guard · Instant Alerts',
+        appSub: 'Geofencing · Live Route · Smart Silent Arrival',
         syncSetupBtn: '⚙️ Device & Cloud Setup',
         sosBannerTitle: '🚨 EMERGENCY SOS ALERT!',
         sosNavBtn: '📍 Navigate Now',
@@ -475,29 +559,38 @@
         reqAlertTitle: '🔔 Daughter Requested Location Pause',
         approveBtn: '✅ Approve',
         rejectBtn: '❌ Reject',
-        liveMapTitle: '📍 Live Safety Location',
+        liveMapTitle: '📍 Live Location & Route Trail',
         lastUpdateLbl: 'Last Updated',
-        sharingStateLbl: 'Guard Status',
-        navBtn: '🗺️ Navigate via Google Maps',
+        trailPointsLbl: 'Route Trail Points',
+        navBtn: '🗺️ Google Maps',
+        clearTrailBtn: '🧹 Clear Trail',
         refreshBtn: '🔄 Refresh',
-        testAlertBtn: '🔔 Test Sound & System Notification',
+        safeZonesTitle: '🏠 Safe Zones (Geofences)',
+        addZoneBtn: '+ Add Safe Zone',
+        safeZonesDesc: 'Silent DND notification on arrival at safe zones; audible alert & live route tracking when departing.',
         pinCardTitle: '🔐 Parent Authorization PIN',
-        pinCardDesc: 'Required on daughter’s phone to pause GPS, open settings, or switch device role.',
         savePinBtn: 'Save PIN',
+        testAlertBtn: '🔔 Test Alert',
         daughterStatusTitle: '🌸 My Safety Guard Status',
-        transparencyNote: 'Mutual Agreement: Location is shared with Dad for safety. Pausing requires Parent PIN or remote approval.',
+        transparencyNote: 'Mutual Agreement: Arriving at safe zones notifies Dad silently; SOS button sends an instant loud alarm.',
         gpsSwitchLbl: 'Real-Time GPS Sharing',
         gpsProtectedHint: 'Protected by Dual Parental Lock',
         familyLinkLbl: 'Family Pairing Code',
         disconnectBtn: 'Disconnect',
         checkinTitle: '💌 One-Tap Safety Check-In',
-        chkSchool: 'At School',
-        chkWay: 'Heading Home',
-        chkHome: 'Home Safely',
-        chkStudy: 'At Tuition/Library',
-        sosBtn: '🆘 EMERGENCY · Send Live SOS Location',
-        waSosBtn: '💬 Also Send SOS Map Link via WhatsApp',
-        timelineTitle: '🕒 Today’s Journey & Safety Log',
+        chkSchool: 'At School (Silent)',
+        chkWay: 'Heading Home (Alert)',
+        chkHome: 'Home Safely (Silent)',
+        chkGrandma: 'At Grandma’s (Silent)', replayVoiceBtn: '🔊 Replay',
+        sosBtn: '🆘 EMERGENCY · Loud SOS Alarm',
+        waSosBtn: '💬 Also Send SOS Link via WhatsApp',
+        timelineTitle: '🕒 Today’s Geofence & Journey Log',
+        addZoneModalTitle: '📍 Add New Safe Zone',
+        zonePresetLbl: 'Quick Preset or Custom Name',
+        zoneCoordsLbl: 'Coordinates (Defaults to daughter’s current location)',
+        useDaughterPosBtn: '📌 Use Daughter’s Current Location',
+        zoneRadiusLbl: 'Geofence Radius (Meters)',
+        saveZoneBtn: 'Save Safe Zone',
         setupModalTitle: '⚙️ Device Role & Cloud Sync Setup',
         deviceRoleLbl: 'This Phone’s Role (Locks UI after saving)',
         familyCodeLbl: '6-Digit Family Code (Same on both phones)',
@@ -515,16 +608,31 @@
       }
     };
 
+    // --- Map, Route Polyline & Safe Zone Circles ---
     const map = L.map('map').setView([state.lat, state.lng], 15);
     L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
       attribution: '&copy; OpenStreetMap'
     }).addTo(map);
     const marker = L.marker([state.lat, state.lng]).addTo(map);
+    const routePolyline = L.polyline([], { color: '#EC4899', weight: 5, opacity: 0.85 }).addTo(map);
+    let zoneCirclesLayer = L.layerGroup().addTo(map);
+
+    // --- Haversine Distance Calculation (in meters) ---
+    function getDistanceMeters(lat1, lng1, lat2, lng2) {
+      const R = 6371000;
+      const toRad = d => d * Math.PI / 180;
+      const dLat = toRad(lat2 - lat1);
+      const dLng = toRad(lng2 - lng1);
+      const a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+                Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) *
+                Math.sin(dLng / 2) * Math.sin(dLng / 2);
+      return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    }
 
     function syncNativeBridge() {
       if (window.SafeLinkNative && typeof window.SafeLinkNative.syncConfig === 'function') {
         try {
-          window.SafeLinkNative.syncConfig(role, familyCode, firebaseUrl);
+          window.SafeLinkNative.syncConfig(role, familyCode, firebaseUrl, lang);
         } catch (e) {}
       }
     }
@@ -536,7 +644,7 @@
       setTimeout(() => { el.style.display = 'none'; }, 2800);
     }
 
-    // --- Native Local Notifications + Sound Alarm ---
+    // --- Notifications (Silent vs Audible Alert vs Loud SOS) ---
     async function initNotifications() {
       const LocalNotif = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.LocalNotifications;
       if (!LocalNotif) return;
@@ -544,45 +652,67 @@
         await LocalNotif.requestPermissions();
         if (LocalNotif.createChannel) {
           await LocalNotif.createChannel({
+            id: 'safelink_silent_geofence',
+            name: 'SafeLink Silent Safe-Zone Arrivals',
+            description: 'Do-Not-Disturb silent arrival notifications',
+            importance: 2,
+            visibility: 1,
+            vibration: false
+          });
+          await LocalNotif.createChannel({
             id: 'safelink_sos_urgent',
-            name: 'SafeLink SOS Urgent Alerts',
-            description: 'High-priority emergency SOS alerts from family member',
+            name: 'SafeLink Urgent Alerts & SOS',
+            description: 'Audible departure and SOS emergency alerts',
             importance: 5,
             visibility: 1,
             vibration: true
           });
         }
-      } catch (e) {
-        console.warn('Notification init error:', e);
-      }
+      } catch (e) {}
     }
 
-    function playAlarmBeep(isUrgent = true) {
+    function playAlarmBeep(level = 'sos') {
+      if (level === 'silent') return; // Strictly silent for safe zone arrival
       try {
         const AudioCtx = window.AudioContext || window.webkitAudioContext;
         if (!AudioCtx) return;
         const ctx = new AudioCtx();
-        const pattern = isUrgent ? [0, 0.25, 0.5] : [0, 0.18];
-        pattern.forEach(delay => {
+        if (level === 'sos') {
+          [0, 0.25, 0.5].forEach(delay => {
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.type = 'sawtooth';
+            osc.frequency.setValueAtTime(880, ctx.currentTime + delay);
+            osc.frequency.exponentialRampToValueAtTime(1320, ctx.currentTime + delay + 0.16);
+            gain.gain.setValueAtTime(0.35, ctx.currentTime + delay);
+            gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + delay + 0.18);
+            osc.connect(gain);
+            gain.connect(ctx.destination);
+            osc.start(ctx.currentTime + delay);
+            osc.stop(ctx.currentTime + delay + 0.18);
+          });
+        } else {
+          // Single gentle soft "beep" for departure alert
           const osc = ctx.createOscillator();
           const gain = ctx.createGain();
-          osc.type = isUrgent ? 'sawtooth' : 'sine';
-          osc.frequency.setValueAtTime(isUrgent ? 880 : 660, ctx.currentTime + delay);
-          osc.frequency.exponentialRampToValueAtTime(isUrgent ? 1320 : 880, ctx.currentTime + delay + 0.16);
-          gain.gain.setValueAtTime(0.3, ctx.currentTime + delay);
-          gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + delay + 0.18);
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(780, ctx.currentTime);
+          gain.gain.setValueAtTime(0.09, ctx.currentTime);
+          gain.gain.exponentialRampToValueAtTime(0.005, ctx.currentTime + 0.13);
           osc.connect(gain);
           gain.connect(ctx.destination);
-          osc.start(ctx.currentTime + delay);
-          osc.stop(ctx.currentTime + delay + 0.18);
-        });
+          osc.start(ctx.currentTime);
+          osc.stop(ctx.currentTime + 0.14);
+        }
       } catch (e) {}
     }
 
-    async function fireSystemNotification(title, body, isUrgent = true) {
-      playAlarmBeep(isUrgent);
-      if (navigator.vibrate) {
-        navigator.vibrate(isUrgent ? [400, 150, 400, 150, 600] : [250, 100, 250]);
+    async function fireSystemNotification(title, body, level = 'sos') {
+      if (level !== 'silent') {
+        playAlarmBeep(level);
+        if (navigator.vibrate) {
+          navigator.vibrate(level === 'sos' ? [400, 150, 400, 150, 600] : [120]);
+        }
       }
       const LocalNotif = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.LocalNotifications;
       if (LocalNotif) {
@@ -593,31 +723,31 @@
                 title,
                 body,
                 id: Math.floor(Date.now() % 1000000),
-                channelId: 'safelink_sos_urgent',
+                channelId: level === 'silent' ? 'safelink_silent_geofence' : (level === 'sos' ? 'safelink_sos_urgent' : 'safelink_soft_beep_v5'),
                 schedule: { at: new Date(Date.now() + 200) },
                 extra: null
               }
             ]
           });
-        } catch (e) {
-          console.warn('LocalNotif schedule failed:', e);
-        }
+        } catch (e) {}
       }
     }
 
     function testNotificationSound() {
       fireSystemNotification(
-        lang === 'zh' ? '🚨 守护星 SOS 测试警报' : '🚨 SafeLink SOS Test Alert',
-        lang === 'zh' ? '系统通知与声音提醒工作正常！' : 'System notification & alarm sound are working!',
-        true
+        lang === 'zh' ? '🚨 守护星 SOS 警报测试' : '🚨 SafeLink SOS Alarm Test',
+        lang === 'zh' ? '紧急 SOS 有声警报正常！安全点到达将保持静音免打扰。' : 'Urgent SOS audible alarm works! Safe zone arrivals remain silent.',
+        'sos'
       );
-      showToast(lang === 'zh' ? '已发送测试系统通知与警报音' : 'Test notification & alarm triggered');
+      showToast(lang === 'zh' ? '已触发有声警报测试' : 'Triggered audible alarm test');
     }
 
     // --- Language & Role Locking ---
     function toggleLang() {
       lang = lang === 'zh' ? 'en' : 'zh';
       localStorage.setItem('sl_lang', lang);
+      syncNativeBridge();
+      if (role === 'daughter') playRandomSweetGreeting(true);
       applyTranslations();
       renderUI();
     }
@@ -663,9 +793,7 @@
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(state)
         });
-      } catch (e) {
-        console.warn('Cloud push failed:', e);
-      }
+      } catch (e) {}
     }
 
     async function fetchCloudState(manual = false) {
@@ -683,8 +811,14 @@
         const data = await res.json();
         if (data) {
           const prevSharing = state.sharingActive;
+          // Sync safeZones from cloud when available
+          if (Array.isArray(data.safeZones) && data.safeZones.length > 0) {
+            state.safeZones = data.safeZones;
+          } else {
+            data.safeZones = state.safeZones;
+          }
+          if (!data.routeHistory) data.routeHistory = [];
           state = { ...state, ...data };
-          // If daughter device sees parent approved pause, stop tracking immediately
           if (role === 'daughter' && prevSharing && !state.sharingActive) {
             stopTracking();
           } else if (role === 'daughter' && !prevSharing && state.sharingActive) {
@@ -692,51 +826,127 @@
           }
           checkIncomingAlerts();
           renderUI();
-          if (manual) showToast(lang === 'zh' ? '已从云端同步最新状态' : 'Synced latest state from cloud');
+          if (manual) showToast(lang === 'zh' ? '已同步最新位置与轨迹' : 'Synced latest location & route');
         }
-      } catch (e) {
-        console.warn('Cloud fetch failed:', e);
-      }
+      } catch (e) {}
     }
 
     function checkIncomingAlerts() {
       if (role !== 'parent') return;
-      // 1. Check new SOS event
+      // 1. SOS
       if (state.sosEvent && state.sosEvent.active && state.sosEvent.id > lastNotifiedSosId) {
         lastNotifiedSosId = state.sosEvent.id;
         localStorage.setItem('sl_last_sos_id', String(lastNotifiedSosId));
         fireSystemNotification(
           lang === 'zh' ? '🚨 紧急！女儿触发了 SOS 求助！' : '🚨 EMERGENCY! Daughter triggered SOS!',
           lang === 'zh'
-            ? `时间 ${state.sosEvent.time}，点击立即查看实时位置并导航！`
-            : `Triggered at ${state.sosEvent.time}. Tap to view location & navigate!`,
-          true
+            ? `触发时间 ${state.sosEvent.time}，点击立即查看实时位置与轨迹！`
+            : `Triggered at ${state.sosEvent.time}. Tap to view location & route!`,
+          'sos'
         );
       }
-      // 2. Check new pause request
+      // 2. Pause Request
       if (state.pendingRequest && state.pendingRequest.requestedAt !== lastNotifiedReqTime) {
         lastNotifiedReqTime = state.pendingRequest.requestedAt;
         localStorage.setItem('sl_last_req_time', lastNotifiedReqTime);
         fireSystemNotification(
           lang === 'zh' ? '📩 女儿申请暂时关闭定位' : '📩 Daughter Requested Location Pause',
           `${state.pendingRequest.reason} (${state.pendingRequest.mins} min)`,
-          false
+          'alert'
         );
       }
-      // 3. Check new check-in messages from daughter
+      // 3. Geofence / Check-in Logs (Respects 'silent' vs 'alert')
       if (state.logs && state.logs.length > 0) {
         const latest = state.logs[0];
         const sig = `${latest.time}|${latest.zh}`;
-        if (lastNotifiedLogSig && sig !== lastNotifiedLogSig && latest.sender === 'daughter') {
+        if (lastNotifiedLogSig && sig !== lastNotifiedLogSig && latest.sender === 'daughter' && latest.level !== 'sos') {
+          const lvl = latest.level || 'silent';
           fireSystemNotification(
-            lang === 'zh' ? `💌 女儿报平安 (${latest.time})` : `💌 Daughter Check-In (${latest.time})`,
+            lvl === 'silent'
+              ? (lang === 'zh' ? `🟢 安全点到达 (静音 · ${latest.time})` : `🟢 Safe Zone Arrival (Silent · ${latest.time})`)
+              : (lang === 'zh' ? `🚶 行程离开提醒 (${latest.time})` : `🚶 Departure Alert (${latest.time})`),
             lang === 'zh' ? latest.zh : latest.en,
-            false
+            lvl
           );
         }
         if (sig !== lastNotifiedLogSig) {
           lastNotifiedLogSig = sig;
           localStorage.setItem('sl_last_log_sig', sig);
+        }
+      }
+    }
+
+    // --- Geofence Evaluation & Live Route Trail Recording (Runs on Daughter Phone) ---
+    function evaluateGeofenceAndRoute(lat, lng) {
+      const zones = state.safeZones || [];
+      let matchedZone = null;
+
+      for (const z of zones) {
+        const dist = getDistanceMeters(lat, lng, z.lat, z.lng);
+        if (dist <= (z.radius || 150)) {
+          matchedZone = z;
+          break;
+        }
+      }
+
+      // Case A: Entered a Safe Zone -> Silent DND on Dad's phone + Cute gentle arrival voice on Daughter's phone
+      if (matchedZone && state.currentZoneId !== matchedZone.id) {
+        state.currentZoneId = matchedZone.id;
+        state.isMoving = false;
+        state.anchorLat = lat;
+        state.anchorLng = lng;
+        addLog(
+          `🟢 已安全到达【${matchedZone.name}】(免打扰静音通知)`,
+          `🟢 Arrived safely at [${matchedZone.name}] (Silent DND)`,
+          'daughter',
+          'silent'
+        );
+        announceSafeArrivalToDaughter(matchedZone.name);
+      }
+      // Case B: Left a Safe Zone -> Audible Alert Notification + Start Route Recording
+      else if (!matchedZone && state.currentZoneId) {
+        const leftZone = zones.find(z => z.id === state.currentZoneId);
+        const leftName = leftZone ? leftZone.name : '安全点';
+        state.currentZoneId = '';
+        state.isMoving = true;
+        state.anchorLat = lat;
+        state.anchorLng = lng;
+        addLog(
+          `🚶 已离开【${leftName}】，正在移动中（已开启实时轨迹）`,
+          `🚶 Departed from [${leftName}], moving (Live route active)`,
+          'daughter',
+          'alert'
+        );
+      }
+      // Case C: Not inside any defined Safe Zone, check if moved > 120m from stationary anchor point
+      else if (!matchedZone && !state.currentZoneId) {
+        if (!state.anchorLat || !state.anchorLng) {
+          state.anchorLat = lat;
+          state.anchorLng = lng;
+        }
+        const movedDist = getDistanceMeters(lat, lng, state.anchorLat, state.anchorLng);
+        if (!state.isMoving && movedDist > 120) {
+          state.isMoving = true;
+          addLog(
+            `🚶 检测到已离开原停留位置 (${Math.round(movedDist)}米)，正在移动中`,
+            `🚶 Moved ${Math.round(movedDist)}m from previous spot, tracking route`,
+            'daughter',
+            'alert'
+          );
+        }
+      }
+
+      // Record point into today's live route polyline if > 20m from last recorded trail point
+      if (!state.routeHistory) state.routeHistory = [];
+      const lastPt = state.routeHistory[state.routeHistory.length - 1];
+      if (!lastPt || getDistanceMeters(lat, lng, lastPt.lat, lastPt.lng) >= 20) {
+        state.routeHistory.push({
+          lat: Number(lat.toFixed(6)),
+          lng: Number(lng.toFixed(6)),
+          t: new Date().toTimeString().slice(0, 5)
+        });
+        if (state.routeHistory.length > 200) {
+          state.routeHistory.shift();
         }
       }
     }
@@ -749,7 +959,7 @@
         try {
           nativeWatcherId = await BgGeo.addWatcher(
             {
-              backgroundMessage: '守护星 SafeLink 正在后台守护您的安全 | SafeLink protecting your journey',
+              backgroundMessage: '守护星 SafeLink 正在后台守护您的行程与安全点 | SafeLink geofence guard active',
               backgroundTitle: '守护星 SafeLink 定位守护中',
               requestPermissions: true,
               stale: false,
@@ -761,9 +971,7 @@
               }
             }
           );
-        } catch (err) {
-          console.warn('Native BgGeo error:', err);
-        }
+        } catch (err) {}
       } else if (!BgGeo && navigator.geolocation && !webWatchId) {
         webWatchId = navigator.geolocation.watchPosition(
           pos => {
@@ -793,23 +1001,87 @@
       state.lat = Number(lat.toFixed(6));
       state.lng = Number(lng.toFixed(6));
       state.updatedAt = new Date().toLocaleTimeString();
+      evaluateGeofenceAndRoute(state.lat, state.lng);
       pushCloudState();
       renderUI();
+    }
+
+    // --- Safe Zones Management (Parent) ---
+    function openAddZoneModal() {
+      document.getElementById('zoneNameInput').value = '';
+      fillDaughterCurrentCoords();
+      document.getElementById('zoneModal').classList.add('open');
+    }
+
+    function setZoneName(name) {
+      document.getElementById('zoneNameInput').value = name;
+    }
+
+    function fillDaughterCurrentCoords() {
+      document.getElementById('zoneLatInput').value = state.lat;
+      document.getElementById('zoneLngInput').value = state.lng;
+    }
+
+    function saveNewSafeZone() {
+      const name = document.getElementById('zoneNameInput').value.trim();
+      const lat = parseFloat(document.getElementById('zoneLatInput').value);
+      const lng = parseFloat(document.getElementById('zoneLngInput').value);
+      const radius = parseInt(document.getElementById('zoneRadiusSelect').value, 10) || 150;
+
+      if (!name || isNaN(lat) || isNaN(lng)) {
+        showToast(lang === 'zh' ? '请填写安全点名称和有效坐标' : 'Please enter valid zone name and coordinates');
+        return;
+      }
+      if (!state.safeZones) state.safeZones = [];
+      state.safeZones.push({
+        id: 'z_' + Date.now(),
+        name,
+        lat: Number(lat.toFixed(6)),
+        lng: Number(lng.toFixed(6)),
+        radius
+      });
+      pushCloudState();
+      closeModal('zoneModal');
+      renderUI();
+      showToast(lang === 'zh' ? `✅ 已添加安全点：${name}` : `✅ Added Safe Zone: ${name}`);
+    }
+
+    function deleteSafeZone(id) {
+      state.safeZones = (state.safeZones || []).filter(z => z.id !== id);
+      if (state.currentZoneId === id) state.currentZoneId = '';
+      pushCloudState();
+      renderUI();
+      showToast(lang === 'zh' ? '已删除该安全点' : 'Safe zone removed');
+    }
+
+    function clearRouteTrail() {
+      state.routeHistory = [{ lat: state.lat, lng: state.lng, t: new Date().toTimeString().slice(0, 5) }];
+      pushCloudState();
+      renderUI();
+      showToast(lang === 'zh' ? '已清除旧轨迹，重新开始记录' : 'Cleared old trail');
     }
 
     // --- Daughter Check-In & SOS ---
-    function addLog(zh, en, sender = 'daughter') {
+    function addLog(zh, en, sender = 'daughter', level = 'silent') {
       const timeStr = new Date().toTimeString().slice(0, 5);
-      state.logs.unshift({ time: timeStr, zh, en, sender });
-      if (state.logs.length > 25) state.logs.pop();
+      state.logs.unshift({ time: timeStr, zh, en, sender, level });
+      if (state.logs.length > 30) state.logs.pop();
     }
 
-    function sendCheckin(zh, en) {
-      addLog(zh, en, 'daughter');
+    function sendCheckin(zh, en, level = 'silent') {
+      addLog(zh, en, 'daughter', level);
       state.updatedAt = new Date().toLocaleTimeString();
       pushCloudState();
       renderUI();
-      showToast(lang === 'zh' ? '已发送报平安通知给爸爸！' : 'Safety check-in sent to Dad!');
+      if (level === 'silent' && role === 'daughter') {
+        const cleanPlace = (lang === 'zh' ? zh : en).replace(/^[^\u4e00-\u9fa5a-zA-Z0-9]+/, '');
+        speakSweetText(
+          lang === 'zh'
+            ? `${cleanPlace}啦，已经帮你轻轻告诉爸爸咯`
+            : `${cleanPlace}. I have quietly let Daddy know for you`
+        );
+      }
+      showToast(lang === 'zh' ? '已发送动态给爸爸！' : 'Update sent to Dad!');
     }
 
     function triggerSOS() {
@@ -823,13 +1095,13 @@
       };
       state.sharingActive = true;
       state.updatedAt = new Date().toLocaleTimeString();
-      addLog('🆘 紧急求助！女儿触发了 SOS 位置警报', '🆘 EMERGENCY! Daughter triggered SOS alert', 'daughter');
+      addLog('🆘 紧急求助！女儿触发了有声 SOS 位置警报', '🆘 EMERGENCY! Daughter triggered loud SOS alert', 'daughter', 'sos');
       pushCloudState();
       renderUI();
       document.getElementById('whatsappSosBtn').classList.remove('hidden');
       alert(lang === 'zh'
-        ? '🚨 已向家长手机发出紧急 SOS 警报与实时坐标！如担心对方未看手机，可点击下方按钮同时发送 WhatsApp 定位。'
-        : '🚨 Emergency SOS alert sent! You can also tap the WhatsApp button below as a backup.');
+        ? '🚨 已向家长手机发出紧急有声 SOS 警报与实时轨迹！'
+        : '🚨 Loud Emergency SOS alert sent to parent!');
     }
 
     function sendWhatsAppSOS() {
@@ -841,7 +1113,7 @@
     function acknowledgeSOS() {
       if (state.sosEvent) {
         state.sosEvent.active = false;
-        addLog('✅ 家长已确认收到 SOS 警报并正在处理', '✅ Parent acknowledged SOS alert', 'parent');
+        addLog('✅ 家长已确认收到 SOS 警报并正在处理', '✅ Parent acknowledged SOS alert', 'parent', 'silent');
         pushCloudState();
         renderUI();
       }
@@ -865,7 +1137,7 @@
       if (!state.sharingActive && action === 'pause') {
         state.sharingActive = true;
         state.pauseUntil = 0;
-        addLog('🟢 女儿已重新开启实时位置共享', '🟢 Daughter resumed live GPS sharing', 'daughter');
+        addLog('🟢 女儿已重新开启实时位置共享', '🟢 Daughter resumed live GPS sharing', 'daughter', 'alert');
         startDaughterTracking();
         pushCloudState();
         renderUI();
@@ -873,7 +1145,6 @@
         return;
       }
       document.getElementById('unlockPinInput').value = '';
-      // Remote request is ONLY available for temporary GPS pause; disconnecting always requires Parent PIN
       if (action === 'disconnect') {
         document.getElementById('lockModalTabs').classList.add('hidden');
       } else {
@@ -902,7 +1173,7 @@
       } else if (pendingAction === 'pause') {
         state.sharingActive = false;
         stopTracking();
-        addLog('⏸️ 经家长现场密码授权，已暂停位置共享', '⏸️ Location paused via Parent PIN', 'system');
+        addLog('⏸️ 经家长现场密码授权，已暂停位置共享', '⏸️ Location paused via Parent PIN', 'system', 'silent');
         pushCloudState();
         renderUI();
         showToast(lang === 'zh' ? '已通过家长密码暂停共享' : 'Paused via Parent PIN');
@@ -924,14 +1195,13 @@
         mins,
         requestedAt: new Date().toTimeString().slice(0, 5)
       };
-      addLog(`📩 女儿申请暂停定位 (${mins}分钟): ${reason}`, `📩 Daughter requested ${mins}m pause: ${reason}`, 'daughter');
+      addLog(`📩 女儿申请暂停定位 (${mins}分钟): ${reason}`, `📩 Daughter requested ${mins}m pause: ${reason}`, 'daughter', 'alert');
       pushCloudState();
       closeModal('lockModal');
       renderUI();
       showToast(lang === 'zh' ? '申请已发送，等待爸爸批准' : 'Request sent, awaiting Dad’s approval');
     }
 
-    // FIXED: Never disconnect familyCode when approving a pause request!
     function respondRequest(approved) {
       if (!state.pendingRequest) return;
       const req = state.pendingRequest;
@@ -940,10 +1210,10 @@
       if (approved) {
         state.sharingActive = false;
         state.pauseUntil = Date.now() + mins * 60 * 1000;
-        addLog(`✅ 家长已批准暂停定位 (${mins}分钟后自动恢复)`, `✅ Parent approved ${mins}m pause`, 'parent');
-        showToast(lang === 'zh' ? `已批准暂停 ${mins} 分钟，连接码保持正常` : `Approved ${mins}m pause`);
+        addLog(`✅ 家长已批准暂停定位 (${mins}分钟后自动恢复)`, `✅ Parent approved ${mins}m pause`, 'parent', 'silent');
+        showToast(lang === 'zh' ? `已批准暂停 ${mins} 分钟` : `Approved ${mins}m pause`);
       } else {
-        addLog('❌ 家长已拒绝暂停定位申请，继续保持安全守护', '❌ Parent declined pause request; guard remains active', 'parent');
+        addLog('❌ 家长已拒绝暂停定位申请，继续保持安全守护', '❌ Parent declined pause request; guard remains active', 'parent', 'silent');
         showToast(lang === 'zh' ? '已拒绝暂停定位申请' : 'Pause request declined');
       }
       pushCloudState();
@@ -1013,16 +1283,64 @@
         statusTxt.textContent = lang === 'zh' ? `未连接云端 · 码: ${familyCode}` : `Offline · Code: ${familyCode}`;
       }
 
+      // Update Marker & Live Route Polyline
       marker.setLatLng([state.lat, state.lng]);
       map.panTo([state.lat, state.lng]);
-      document.getElementById('lastUpdateVal').textContent = state.updatedAt;
-      document.getElementById('sharingStateVal').textContent = state.sharingActive
-        ? (lang === 'zh' ? '🟢 实时守护中' : '🟢 Live Guard Active')
-        : (lang === 'zh' ? '⏸️ 已暂时暂停' : '⏸️ Temporarily Paused');
-      document.getElementById('gpsModeBadge').textContent = state.sharingActive
-        ? (lang === 'zh' ? 'GPS 守护中' : 'GPS Active')
-        : (lang === 'zh' ? '已暂停' : 'Paused');
+      const pts = (state.routeHistory || []).map(p => [p.lat, p.lng]);
+      routePolyline.setLatLngs(pts);
+      document.getElementById('trailPointsVal').textContent =
+        (lang === 'zh' ? `${pts.length} 个移动坐标点` : `${pts.length} route points`);
 
+      // Draw Safe Zone Circles on Map & Render Safe Zone List
+      zoneCirclesLayer.clearLayers();
+      const zones = state.safeZones || [];
+      let activeZoneObj = null;
+
+      zones.forEach(z => {
+        const dist = getDistanceMeters(state.lat, state.lng, z.lat, z.lng);
+        const inside = dist <= (z.radius || 150);
+        if (inside) activeZoneObj = z;
+
+        L.circle([z.lat, z.lng], {
+          radius: z.radius || 150,
+          color: inside ? '#10B981' : '#8B5CF6',
+          fillColor: inside ? '#10B981' : '#8B5CF6',
+          fillOpacity: 0.14,
+          weight: 2
+        }).bindPopup(z.name).addTo(zoneCirclesLayer);
+      });
+
+      const zoneBadge = document.getElementById('currentZoneBadge');
+      const dZoneBadge = document.getElementById('daughterZoneBadge');
+      if (activeZoneObj) {
+        zoneBadge.textContent = lang === 'zh' ? `🟢 在安全点：${activeZoneObj.name}` : `🟢 At: ${activeZoneObj.name}`;
+        zoneBadge.style.background = '#D1FAE5';
+        zoneBadge.style.color = '#065F46';
+        dZoneBadge.textContent = zoneBadge.textContent;
+      } else {
+        zoneBadge.textContent = lang === 'zh' ? '🚶 移动/安全点外' : '🚶 Moving / Outside Zone';
+        zoneBadge.style.background = '#FCE7F3';
+        zoneBadge.style.color = '#BE185D';
+        dZoneBadge.textContent = zoneBadge.textContent;
+      }
+
+      const zonesListEl = document.getElementById('safeZonesList');
+      zonesListEl.innerHTML = zones.length === 0
+        ? `<div style="font-size:12px; color:var(--muted);">${lang === 'zh' ? '暂未添加安全点，点击右上角“+ 添加安全点”设置家里或学校。' : 'No safe zones yet.'}</div>`
+        : zones.map(z => {
+            const inside = activeZoneObj && activeZoneObj.id === z.id;
+            return `
+              <div class="zone-item ${inside ? 'active-zone' : ''}">
+                <div>
+                  <div class="zone-name">${z.name} ${inside ? '🟢' : ''}</div>
+                  <div class="zone-meta">${z.lat}, ${z.lng} · ${lang === 'zh' ? '半径' : 'Radius'} ${z.radius}m</div>
+                </div>
+                <button class="btn btn-outline btn-xs" onclick="deleteSafeZone('${z.id}')">🗑️</button>
+              </div>
+            `;
+          }).join('');
+
+      document.getElementById('lastUpdateVal').textContent = state.updatedAt;
       document.getElementById('parentPinInput').value = state.parentPin;
 
       // SOS Banner
@@ -1057,29 +1375,32 @@
 
       // Timeline
       const tl = document.getElementById('timelineList');
-      tl.innerHTML = state.logs.map(item => `
-        <div class="timeline-item">
-          <div class="tl-dot"></div>
-          <div>
-            <div style="font-weight:600;">${lang === 'zh' ? item.zh : item.en}</div>
-            <div class="tl-time">${item.time}</div>
+      tl.innerHTML = state.logs.map(item => {
+        const dotCls = item.level === 'sos' ? 'sos' : (item.level === 'silent' ? 'silent' : '');
+        return `
+          <div class="timeline-item">
+            <div class="tl-dot ${dotCls}"></div>
+            <div>
+              <div style="font-weight:600;">${lang === 'zh' ? item.zh : item.en}</div>
+              <div class="tl-time">${item.time}</div>
+            </div>
           </div>
-        </div>
-      `).join('');
+        `;
+      }).join('');
     }
 
-    // Foreground & Background polling loop
+    // Polling loop
     setInterval(() => {
       if (!state.sharingActive && state.pauseUntil > 0 && Date.now() >= state.pauseUntil) {
         state.sharingActive = true;
         state.pauseUntil = 0;
-        addLog('🔔 暂停时间已到，系统自动恢复 GPS 安全守护', '🔔 Pause expired; GPS guard auto-resumed', 'system');
+        addLog('🔔 暂停时间已到，系统自动恢复 GPS 安全守护', '🔔 Pause expired; GPS guard auto-resumed', 'system', 'silent');
         if (role === 'daughter') startDaughterTracking();
         pushCloudState();
         renderUI();
       }
       if (demoMode && state.sharingActive && role === 'daughter') {
-        updateCoordinates(state.lat + (Math.random() - 0.48) * 0.0006, state.lng + (Math.random() - 0.48) * 0.0006);
+        updateCoordinates(state.lat + (Math.random() - 0.35) * 0.0012, state.lng + (Math.random() - 0.35) * 0.0012);
       }
       if (firebaseUrl && familyCode && familyCode !== 'UNLINKED') {
         fetchCloudState(false);
@@ -1091,6 +1412,64 @@
         fetchCloudState(false);
       }
     });
+
+    const SWEET_LINES = {
+      zh: [
+        '爸爸正在守护着你呢',
+        '爸爸永远都是你最坚强的后盾'
+      ],
+      en: [
+        'Daddy is watching over you safely',
+        'Daddy will always be your strongest shield'
+      ]
+    };
+
+    function formatPlaceForSpeech(rawName) {
+      const parts = String(rawName || '').split('|').map(s => s.trim());
+      const picked = (lang === 'en' && parts.length > 1) ? parts[1] : parts[0];
+      return picked.replace(/[^\u4e00-\u9fa5a-zA-Z0-9\s’']/g, '').trim() || (lang === 'en' ? 'Safe Zone' : '安全点');
+    }
+
+    function announceSafeArrivalToDaughter(rawZoneName) {
+      const place = formatPlaceForSpeech(rawZoneName);
+      const line = lang === 'en'
+        ? `You have arrived safely at ${place}. I have quietly let Daddy know for you`
+        : `已经安全到达${place}啦，已经帮你轻轻告诉爸爸咯`;
+      const el = document.getElementById('sweetGreetingText');
+      if (el) el.textContent = '💖 “' + line + '”';
+      speakSweetText(line);
+    }
+
+    function speakSweetText(text) {
+      if (window.SafeLinkNative && typeof window.SafeLinkNative.speakSweetVoice === 'function') {
+        try {
+          window.SafeLinkNative.speakSweetVoice(text, lang);
+          return;
+        } catch (e) {}
+      }
+      if ('speechSynthesis' in window) {
+        try {
+          window.speechSynthesis.cancel();
+          const u = new SpeechSynthesisUtterance(text);
+          u.lang = lang === 'en' ? 'en-US' : 'zh-CN';
+          u.pitch = 1.42;
+          u.rate = 0.95;
+          window.speechSynthesis.speak(u);
+        } catch (e) {}
+      }
+    }
+
+    function playRandomSweetGreeting(speakAudio = true) {
+      const pool = SWEET_LINES[lang] || SWEET_LINES.zh;
+      const line = pool[Math.floor(Math.random() * pool.length)];
+      const el = document.getElementById('sweetGreetingText');
+      if (el) el.textContent = '💖 “' + line + '”';
+      if (speakAudio) speakSweetText(line);
+    }
+
+    if (role === 'daughter') {
+      playRandomSweetGreeting(false);
+    }
 
     applyTranslations();
     applyLockedRole(role);

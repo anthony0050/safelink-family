@@ -1,7 +1,7 @@
 {
   "name": "safelink-family",
-  "version": "3.0.0",
-  "description": "SafeLink Family v3 - Native Background Guard Service, Fixed Pause Approval & Full Check-in Alerts",
+  "version": "5.1.0",
+  "description": "SafeLink Family v5.1 - Bilingual (ZH/EN) Sweet Anime Voice, Safe-Zone Arrival Voice Cue, Cloud-Synced Safe Zones & Soft Beep Alerts",
   "main": "index.js",
   "scripts": {
     "build": "echo 'Static web assets ready in www/'"
