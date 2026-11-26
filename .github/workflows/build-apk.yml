@@ -27,7 +27,7 @@ jobs:
       - name: Install Capacitor dependencies
         run: npm install
 
-      - name: Add Android platform, generate icons & inject permissions
+      - name: Add Android platform, generate icons & inject native guard service
         run: |
           if [ ! -d "android" ]; then
             npx cap add android
@@ -45,6 +45,6 @@ jobs:
       - name: Upload SafeLink-Family APK
         uses: actions/upload-artifact@v4
         with:
-          name: SafeLink-Family-APK-v2
+          name: SafeLink-Family-APK-v3
           path: android/app/build/outputs/apk/debug/app-debug.apk
           retention-days: 30
