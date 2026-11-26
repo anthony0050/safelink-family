@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>守护星 SafeLink v5.1</title>
+  <title>守护星 SafeLink v6</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <style>
@@ -1415,12 +1415,12 @@
 
     const SWEET_LINES = {
       zh: [
-        '爸爸正在守护着你呢',
-        '爸爸永远都是你最坚强的后盾'
+        '嘿……爸爸正在守护着你呢，放心吧。',
+        '记住哦，爸爸永远都是你最坚强的后盾。'
       ],
       en: [
-        'Daddy is watching over you safely',
-        'Daddy will always be your strongest shield'
+        'Hey... Daddy is watching over you safely, alright?',
+        'Remember, Daddy will always be your strongest shield... take care of yourself.'
       ]
     };
 
@@ -1433,10 +1433,10 @@
     function announceSafeArrivalToDaughter(rawZoneName) {
       const place = formatPlaceForSpeech(rawZoneName);
       const line = lang === 'en'
-        ? `You have arrived safely at ${place}. I have quietly let Daddy know for you`
-        : `已经安全到达${place}啦，已经帮你轻轻告诉爸爸咯`;
+        ? `You've arrived safely at ${place}... I've quietly let Daddy know for you.`
+        : `已经安全到达${place}啦……我已经帮你轻轻告诉爸爸咯。`;
       const el = document.getElementById('sweetGreetingText');
-      if (el) el.textContent = '💖 “' + line + '”';
+      if (el) el.textContent = '✨ “' + line + '”';
       speakSweetText(line);
     }
 
@@ -1452,8 +1452,8 @@
           window.speechSynthesis.cancel();
           const u = new SpeechSynthesisUtterance(text);
           u.lang = lang === 'en' ? 'en-US' : 'zh-CN';
-          u.pitch = 1.42;
-          u.rate = 0.95;
+          u.pitch = 1.15;
+          u.rate = 0.86;
           window.speechSynthesis.speak(u);
         } catch (e) {}
       }
@@ -1463,7 +1463,7 @@
       const pool = SWEET_LINES[lang] || SWEET_LINES.zh;
       const line = pool[Math.floor(Math.random() * pool.length)];
       const el = document.getElementById('sweetGreetingText');
-      if (el) el.textContent = '💖 “' + line + '”';
+      if (el) el.textContent = '✨ “' + line + '”';
       if (speakAudio) speakSweetText(line);
     }
 

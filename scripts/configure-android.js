@@ -11,7 +11,7 @@ if (!fs.existsSync(manifestPath)) {
   process.exit(1);
 }
 
-// 0. Generate a gentle, single soft "beep" WAV file (res/raw/soft_beep.wav)
+// 0. Generate gentle single soft "beep" WAV (res/raw/soft_beep.wav)
 fs.mkdirSync(resRawDir, { recursive: true });
 function createSoftBeepWav() {
   const sampleRate = 22050;
@@ -94,7 +94,9 @@ if (!manifest.includes('SafeLinkGuardService')) {
 fs.writeFileSync(manifestPath, manifest, 'utf8');
 fs.mkdirSync(javaPkgDir, { recursive: true });
 
-// 2. Bilingual Sweet Anime-Style Voice Helper (Auto-switches ZH / EN TTS engine)
+// 2. Natural Soft-Spoken High-Register Male Voice Helper
+// Picks the highest-quality English male voice available on the Android TTS engine
+// and tunes pitch (1.15f) + slow gentle cadence (0.85f) to sound warm, soft, and natural.
 const sweetVoiceHelperJava = `package com.safelink.family;
 
 import android.content.Context;
@@ -103,13 +105,15 @@ import android.media.AudioAttributes;
 import android.os.Build;
 import android.os.Bundle;
 import android.speech.tts.TextToSpeech;
+import android.speech.tts.Voice;
 import java.util.Locale;
+import java.util.Set;
 
 public class SweetVoiceHelper {
     private static TextToSpeech tts;
     private static boolean ready = false;
     private static String pendingText = null;
-    private static String pendingLang = "zh";
+    private static String pendingLang = "en";
 
     public static String resolveEffectiveLang(Context context) {
         try {
@@ -136,7 +140,7 @@ public class SweetVoiceHelper {
             pendingLang = targetLang;
             tts = new TextToSpeech(context.getApplicationContext(), status -> {
                 if (status == TextToSpeech.SUCCESS && tts != null) {
-                    applyLanguageAndPitch(pendingLang);
+                    applyNaturalSoftMaleVoice(pendingLang);
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
                         tts.setAudioAttributes(new AudioAttributes.Builder()
                                 .setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
@@ -160,32 +164,83 @@ public class SweetVoiceHelper {
         }
     }
 
-    private static void applyLanguageAndPitch(String langCode) {
+    private static void selectBestMaleVoice(Locale targetLocale, boolean isEnglish) {
+        try {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP || tts == null) return;
+            Set<Voice> voices = tts.getVoices();
+            if (voices == null || voices.isEmpty()) return;
+
+            Voice bestVoice = null;
+            int bestScore = -1;
+
+            for (Voice v : voices) {
+                if (v == null || v.getLocale() == null) continue;
+                String vLang = v.getLocale().getLanguage();
+                if (!targetLocale.getLanguage().equalsIgnoreCase(vLang)) continue;
+
+                String name = v.getName() != null ? v.getName().toLowerCase(Locale.US) : "";
+                int score = v.getQuality(); // 400 = HIGH, 500 = VERY_HIGH
+
+                // Prefer US English for English mode
+                if (isEnglish && "us".equalsIgnoreCase(v.getLocale().getCountry())) {
+                    score += 80;
+                }
+                // Prefer known Google TTS natural male voice IDs or explicit male tags
+                if (name.contains("male") && !name.contains("female")) {
+                    score += 150;
+                }
+                if (name.contains("-iom-") || name.contains("-tpd-") || name.contains("-iol-") || name.contains("-inb-")) {
+                    score += 180;
+                }
+                if (name.contains("female") || name.contains("-sfg-") || name.contains("-iob-") || name.contains("-tpf-")) {
+                    score -= 120;
+                }
+                // Prefer local offline-ready voices so there's zero network lag
+                if (!v.isNetworkConnectionRequired()) {
+                    score += 40;
+                }
+
+                if (score > bestScore) {
+                    bestScore = score;
+                    bestVoice = v;
+                }
+            }
+
+            if (bestVoice != null) {
+                tts.setVoice(bestVoice);
+            }
+        } catch (Exception ignored) {}
+    }
+
+    private static void applyNaturalSoftMaleVoice(String langCode) {
         if (tts == null) return;
         if ("en".equals(langCode)) {
             int res = tts.setLanguage(Locale.US);
             if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
                 tts.setLanguage(Locale.ENGLISH);
             }
-            tts.setPitch(1.35f);
-            tts.setSpeechRate(0.96f);
+            selectBestMaleVoice(Locale.US, true);
+            // Soft-spoken high-register male speaking style (natural, gentle, unhurried)
+            tts.setPitch(1.15f);
+            tts.setSpeechRate(0.85f);
         } else {
             int res = tts.setLanguage(Locale.SIMPLIFIED_CHINESE);
             if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
                 tts.setLanguage(Locale.CHINESE);
             }
-            tts.setPitch(1.38f);
-            tts.setSpeechRate(0.95f);
+            selectBestMaleVoice(Locale.SIMPLIFIED_CHINESE, false);
+            tts.setPitch(1.14f);
+            tts.setSpeechRate(0.88f);
         }
     }
 
     private static void speakNow(String text, String langCode) {
         try {
             if (tts == null) return;
-            applyLanguageAndPitch(langCode);
+            applyNaturalSoftMaleVoice(langCode);
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
                 Bundle params = new Bundle();
-                params.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 0.95f);
+                params.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 0.92f);
                 tts.speak(text, TextToSpeech.QUEUE_FLUSH, params, "safelink_voice_" + System.currentTimeMillis());
             } else {
                 tts.speak(text, TextToSpeech.QUEUE_FLUSH, null);
@@ -197,7 +252,7 @@ public class SweetVoiceHelper {
 
 fs.writeFileSync(path.join(javaPkgDir, 'SweetVoiceHelper.java'), sweetVoiceHelperJava, 'utf8');
 
-// 3. Foreground Service with Bilingual 23:00 Goodnight Voice & Soft Beep Departure
+// 3. Foreground Service with 23:00 Gentle Goodnight Voice & Soft Beep Departure
 const guardServiceJava = `package com.safelink.family;
 
 import android.app.Notification;
@@ -298,7 +353,7 @@ public class SafeLinkGuardService extends Service {
         }
     }
 
-    // 23:00 Background Bilingual Sweet Goodnight Voice on Daughter's phone
+    // 23:00 Background Soft-Spoken Goodnight Voice on Daughter's phone
     private void checkGoodnightSchedule(SharedPreferences prefs) {
         try {
             Calendar cal = Calendar.getInstance();
@@ -312,14 +367,14 @@ public class SafeLinkGuardService extends Service {
                     String lang = SweetVoiceHelper.resolveEffectiveLang(this);
                     boolean isEn = "en".equals(lang);
                     String msg = isEn
-                            ? "Time to get some rest, goodnight, my sweetheart"
-                            : "早点休息哦，晚安，我的宝贝";
+                            ? "It's getting late... time to get some rest. Goodnight, sweetheart."
+                            : "夜深啦，早点休息哦……晚安，我的宝贝。";
                     SweetVoiceHelper.speakSweetGirlVoice(this, msg, lang);
                     sendNotification(
                         2300,
                         CHANNEL_SILENT,
                         isEn ? "🌙 SafeLink Goodnight (23:00)" : "🌙 守护星晚安提醒 (23:00)",
-                        msg + " 💕",
+                        msg + " ✨",
                         "silent"
                     );
                 }
@@ -547,7 +602,7 @@ public class SafeLinkGuardService extends Service {
 
 fs.writeFileSync(path.join(javaPkgDir, 'SafeLinkGuardService.java'), guardServiceJava, 'utf8');
 
-// 4. MainActivity.java: Bilingual sweet greetings + JS bridge supporting lang parameter
+// 4. MainActivity.java: Natural MJ-inspired soft-spoken gentle lines when Daughter enters app
 const mainActivityJava = `package com.safelink.family;
 
 import android.content.Intent;
@@ -562,12 +617,12 @@ import java.util.Random;
 
 public class MainActivity extends BridgeActivity {
     private static final String[] GREETINGS_ZH = new String[] {
-        "爸爸正在守护着你呢",
-        "爸爸永远都是你最坚强的后盾"
+        "嘿……爸爸正在守护着你呢，放心吧。",
+        "记住哦，爸爸永远都是你最坚强的后盾。"
     };
     private static final String[] GREETINGS_EN = new String[] {
-        "Daddy is watching over you safely",
-        "Daddy will always be your strongest shield"
+        "Hey... Daddy is watching over you safely, alright?",
+        "Remember, Daddy will always be your strongest shield... take care of yourself."
     };
 
     @Override
@@ -647,4 +702,4 @@ public class MainActivity extends BridgeActivity {
 `;
 
 fs.writeFileSync(path.join(javaPkgDir, 'MainActivity.java'), mainActivityJava, 'utf8');
-console.log('v5.1 bilingual sweet voice & safe-zone arrival voice configured successfully.');
+console.log('v6 natural soft-spoken male voice service configured successfully.');
