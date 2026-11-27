@@ -1,7 +1,7 @@
 {
   "name": "safelink-family",
-  "version": "6.0.0",
-  "description": "SafeLink Family v6 - Soft-Spoken High-Register Male Voice Style, Geofencing, Live Route Trail & Soft Beep Alerts",
+  "version": "7.0.0",
+  "description": "SafeLink Family v7 - Sweet Anime-Girl Voice + Ready-to-Drop Custom MP3 Audio Slots (assets/voices/)",
   "main": "index.js",
   "scripts": {
     "build": "echo 'Static web assets ready in www/'"

@@ -5,6 +5,7 @@ const androidMainDir = path.join(__dirname, '..', 'android', 'app', 'src', 'main
 const manifestPath = path.join(androidMainDir, 'AndroidManifest.xml');
 const javaPkgDir = path.join(androidMainDir, 'java', 'com', 'safelink', 'family');
 const resRawDir = path.join(androidMainDir, 'res', 'raw');
+const customVoicesDir = path.join(__dirname, '..', 'assets', 'voices');
 
 if (!fs.existsSync(manifestPath)) {
   console.error('AndroidManifest.xml not found at:', manifestPath);
@@ -46,6 +47,21 @@ function createSoftBeepWav() {
   fs.writeFileSync(path.join(resRawDir, 'soft_beep.wav'), buffer);
 }
 createSoftBeepWav();
+
+// 0b. Auto-copy any future custom audio files from assets/voices/ into android res/raw/
+// Supported filenames: welcome_1.mp3, welcome_2.mp3, welcome_3.mp3, goodnight.mp3 (or .wav / .ogg)
+if (fs.existsSync(customVoicesDir)) {
+  const files = fs.readdirSync(customVoicesDir);
+  for (const file of files) {
+    const ext = path.extname(file).toLowerCase();
+    if (['.mp3', '.wav', '.ogg'].includes(ext)) {
+      const base = path.basename(file, ext).toLowerCase().replace(/[^a-z0-9_]/g, '_');
+      const destFile = path.join(resRawDir, base + ext);
+      fs.copyFileSync(path.join(customVoicesDir, file), destFile);
+      console.log('Bundled custom voice audio into res/raw:', base + ext);
+    }
+  }
+}
 
 // 1. Update AndroidManifest.xml
 let manifest = fs.readFileSync(manifestPath, 'utf8');
@@ -94,26 +110,31 @@ if (!manifest.includes('SafeLinkGuardService')) {
 fs.writeFileSync(manifestPath, manifest, 'utf8');
 fs.mkdirSync(javaPkgDir, { recursive: true });
 
-// 2. Natural Soft-Spoken High-Register Male Voice Helper
-// Picks the highest-quality English male voice available on the Android TTS engine
-// and tunes pitch (1.15f) + slow gentle cadence (0.85f) to sound warm, soft, and natural.
+// 2. Hybrid Voice Helper:
+//    - Checks res/raw for custom audio clips (welcome_1, welcome_2, welcome_3, goodnight) first!
+//    - If no custom audio files are present yet, uses Sweet Anime-Girl TTS voice (female voice + high pitch 1.38f).
 const sweetVoiceHelperJava = `package com.safelink.family;
 
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.media.AudioAttributes;
+import android.media.MediaPlayer;
 import android.os.Build;
 import android.os.Bundle;
 import android.speech.tts.TextToSpeech;
 import android.speech.tts.Voice;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
+import java.util.Random;
 import java.util.Set;
 
 public class SweetVoiceHelper {
     private static TextToSpeech tts;
     private static boolean ready = false;
     private static String pendingText = null;
-    private static String pendingLang = "en";
+    private static String pendingLang = "zh";
+    private static MediaPlayer activePlayer = null;
 
     public static String resolveEffectiveLang(Context context) {
         try {
@@ -125,6 +146,61 @@ public class SweetVoiceHelper {
         } catch (Exception ignored) {}
         String sysLang = Locale.getDefault().getLanguage();
         return (sysLang != null && sysLang.toLowerCase(Locale.US).startsWith("en")) ? "en" : "zh";
+    }
+
+    public static synchronized boolean playCustomRawAudio(Context context, String rawName) {
+        try {
+            Context appCtx = context.getApplicationContext();
+            int resId = appCtx.getResources().getIdentifier(rawName, "raw", appCtx.getPackageName());
+            if (resId == 0) return false;
+
+            if (activePlayer != null) {
+                try {
+                    if (activePlayer.isPlaying()) activePlayer.stop();
+                    activePlayer.release();
+                } catch (Exception ignored) {}
+                activePlayer = null;
+            }
+
+            MediaPlayer mp = MediaPlayer.create(appCtx, resId);
+            if (mp == null) return false;
+            activePlayer = mp;
+            mp.setOnCompletionListener(player -> {
+                try { player.release(); } catch (Exception ignored) {}
+                if (activePlayer == player) activePlayer = null;
+            });
+            mp.start();
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    public static void playWelcomeOrFallback(Context context, String fallbackLine, String langCode) {
+        try {
+            Context appCtx = context.getApplicationContext();
+            String[] candidates = new String[] { "welcome_1", "welcome_2", "welcome_3" };
+            List<String> available = new ArrayList<>();
+            for (String name : candidates) {
+                if (appCtx.getResources().getIdentifier(name, "raw", appCtx.getPackageName()) != 0) {
+                    available.add(name);
+                }
+            }
+            if (!available.isEmpty()) {
+                String chosen = available.get(new Random().nextInt(available.size()));
+                if (playCustomRawAudio(appCtx, chosen)) {
+                    return;
+                }
+            }
+        } catch (Exception ignored) {}
+        speakSweetGirlVoice(context, fallbackLine, langCode);
+    }
+
+    public static void playGoodnightOrFallback(Context context, String fallbackLine, String langCode) {
+        if (playCustomRawAudio(context, "goodnight")) {
+            return;
+        }
+        speakSweetGirlVoice(context, fallbackLine, langCode);
     }
 
     public static synchronized void speakSweetGirlVoice(Context context, String text) {
@@ -140,7 +216,7 @@ public class SweetVoiceHelper {
             pendingLang = targetLang;
             tts = new TextToSpeech(context.getApplicationContext(), status -> {
                 if (status == TextToSpeech.SUCCESS && tts != null) {
-                    applyNaturalSoftMaleVoice(pendingLang);
+                    applySweetGirlTuning(pendingLang);
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
                         tts.setAudioAttributes(new AudioAttributes.Builder()
                                 .setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
@@ -164,7 +240,7 @@ public class SweetVoiceHelper {
         }
     }
 
-    private static void selectBestMaleVoice(Locale targetLocale, boolean isEnglish) {
+    private static void selectBestFemaleVoice(Locale targetLocale, boolean isEnglish) {
         try {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP || tts == null) return;
             Set<Voice> voices = tts.getVoices();
@@ -179,23 +255,17 @@ public class SweetVoiceHelper {
                 if (!targetLocale.getLanguage().equalsIgnoreCase(vLang)) continue;
 
                 String name = v.getName() != null ? v.getName().toLowerCase(Locale.US) : "";
-                int score = v.getQuality(); // 400 = HIGH, 500 = VERY_HIGH
+                int score = v.getQuality();
 
-                // Prefer US English for English mode
                 if (isEnglish && "us".equalsIgnoreCase(v.getLocale().getCountry())) {
                     score += 80;
                 }
-                // Prefer known Google TTS natural male voice IDs or explicit male tags
-                if (name.contains("male") && !name.contains("female")) {
+                if (name.contains("female") || name.contains("-sfg-") || name.contains("-iob-") || name.contains("-tpf-")) {
                     score += 150;
                 }
-                if (name.contains("-iom-") || name.contains("-tpd-") || name.contains("-iol-") || name.contains("-inb-")) {
-                    score += 180;
-                }
-                if (name.contains("female") || name.contains("-sfg-") || name.contains("-iob-") || name.contains("-tpf-")) {
+                if (name.contains("male") && !name.contains("female")) {
                     score -= 120;
                 }
-                // Prefer local offline-ready voices so there's zero network lag
                 if (!v.isNetworkConnectionRequired()) {
                     score += 40;
                 }
@@ -212,35 +282,34 @@ public class SweetVoiceHelper {
         } catch (Exception ignored) {}
     }
 
-    private static void applyNaturalSoftMaleVoice(String langCode) {
+    private static void applySweetGirlTuning(String langCode) {
         if (tts == null) return;
         if ("en".equals(langCode)) {
             int res = tts.setLanguage(Locale.US);
             if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
                 tts.setLanguage(Locale.ENGLISH);
             }
-            selectBestMaleVoice(Locale.US, true);
-            // Soft-spoken high-register male speaking style (natural, gentle, unhurried)
-            tts.setPitch(1.15f);
-            tts.setSpeechRate(0.85f);
+            selectBestFemaleVoice(Locale.US, true);
+            tts.setPitch(1.36f);
+            tts.setSpeechRate(0.95f);
         } else {
             int res = tts.setLanguage(Locale.SIMPLIFIED_CHINESE);
             if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
                 tts.setLanguage(Locale.CHINESE);
             }
-            selectBestMaleVoice(Locale.SIMPLIFIED_CHINESE, false);
-            tts.setPitch(1.14f);
-            tts.setSpeechRate(0.88f);
+            selectBestFemaleVoice(Locale.SIMPLIFIED_CHINESE, false);
+            tts.setPitch(1.38f);
+            tts.setSpeechRate(0.95f);
         }
     }
 
     private static void speakNow(String text, String langCode) {
         try {
             if (tts == null) return;
-            applyNaturalSoftMaleVoice(langCode);
+            applySweetGirlTuning(langCode);
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
                 Bundle params = new Bundle();
-                params.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 0.92f);
+                params.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 0.95f);
                 tts.speak(text, TextToSpeech.QUEUE_FLUSH, params, "safelink_voice_" + System.currentTimeMillis());
             } else {
                 tts.speak(text, TextToSpeech.QUEUE_FLUSH, null);
@@ -252,7 +321,7 @@ public class SweetVoiceHelper {
 
 fs.writeFileSync(path.join(javaPkgDir, 'SweetVoiceHelper.java'), sweetVoiceHelperJava, 'utf8');
 
-// 3. Foreground Service with 23:00 Gentle Goodnight Voice & Soft Beep Departure
+// 3. Foreground Service (uses playGoodnightOrFallback at 23:00)
 const guardServiceJava = `package com.safelink.family;
 
 import android.app.Notification;
@@ -353,7 +422,6 @@ public class SafeLinkGuardService extends Service {
         }
     }
 
-    // 23:00 Background Soft-Spoken Goodnight Voice on Daughter's phone
     private void checkGoodnightSchedule(SharedPreferences prefs) {
         try {
             Calendar cal = Calendar.getInstance();
@@ -367,14 +435,14 @@ public class SafeLinkGuardService extends Service {
                     String lang = SweetVoiceHelper.resolveEffectiveLang(this);
                     boolean isEn = "en".equals(lang);
                     String msg = isEn
-                            ? "It's getting late... time to get some rest. Goodnight, sweetheart."
-                            : "夜深啦，早点休息哦……晚安，我的宝贝。";
-                    SweetVoiceHelper.speakSweetGirlVoice(this, msg, lang);
+                            ? "Time to get some rest, goodnight, my sweetheart"
+                            : "早点休息哦，晚安，我的宝贝";
+                    SweetVoiceHelper.playGoodnightOrFallback(this, msg, lang);
                     sendNotification(
                         2300,
                         CHANNEL_SILENT,
                         isEn ? "🌙 SafeLink Goodnight (23:00)" : "🌙 守护星晚安提醒 (23:00)",
-                        msg + " ✨",
+                        msg + " 💕",
                         "silent"
                     );
                 }
@@ -602,7 +670,7 @@ public class SafeLinkGuardService extends Service {
 
 fs.writeFileSync(path.join(javaPkgDir, 'SafeLinkGuardService.java'), guardServiceJava, 'utf8');
 
-// 4. MainActivity.java: Natural MJ-inspired soft-spoken gentle lines when Daughter enters app
+// 4. MainActivity.java: Sweet Anime-Girl Voice + Automatic Custom MP3 Slot Support
 const mainActivityJava = `package com.safelink.family;
 
 import android.content.Intent;
@@ -617,12 +685,12 @@ import java.util.Random;
 
 public class MainActivity extends BridgeActivity {
     private static final String[] GREETINGS_ZH = new String[] {
-        "嘿……爸爸正在守护着你呢，放心吧。",
-        "记住哦，爸爸永远都是你最坚强的后盾。"
+        "爸爸正在守护着你呢",
+        "爸爸永远都是你最坚强的后盾"
     };
     private static final String[] GREETINGS_EN = new String[] {
-        "Hey... Daddy is watching over you safely, alright?",
-        "Remember, Daddy will always be your strongest shield... take care of yourself."
+        "Daddy is watching over you safely",
+        "Daddy will always be your strongest shield"
     };
 
     @Override
@@ -655,7 +723,7 @@ public class MainActivity extends BridgeActivity {
                 String[] pool = "en".equals(lang) ? GREETINGS_EN : GREETINGS_ZH;
                 String line = pool[new Random().nextInt(pool.length)];
                 new Handler(Looper.getMainLooper()).postDelayed(() -> {
-                    SweetVoiceHelper.speakSweetGirlVoice(MainActivity.this, line, lang);
+                    SweetVoiceHelper.playWelcomeOrFallback(MainActivity.this, line, lang);
                 }, 450);
             }
         } catch (Exception ignored) {}
@@ -692,6 +760,13 @@ public class MainActivity extends BridgeActivity {
         }
 
         @JavascriptInterface
+        public void playWelcomeVoice(String fallbackText, String lang) {
+            try {
+                SweetVoiceHelper.playWelcomeOrFallback(MainActivity.this, fallbackText, lang);
+            } catch (Exception ignored) {}
+        }
+
+        @JavascriptInterface
         public void speakSweetVoice(String text, String lang) {
             try {
                 SweetVoiceHelper.speakSweetGirlVoice(MainActivity.this, text, lang);
@@ -702,4 +777,4 @@ public class MainActivity extends BridgeActivity {
 `;
 
 fs.writeFileSync(path.join(javaPkgDir, 'MainActivity.java'), mainActivityJava, 'utf8');
-console.log('v6 natural soft-spoken male voice service configured successfully.');
+console.log('v7 sweet anime-girl voice + ready-to-drop custom MP3 slots configured successfully.');

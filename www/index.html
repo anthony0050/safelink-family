@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>守护星 SafeLink v6</title>
+  <title>守护星 SafeLink v7</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <style>
@@ -1122,6 +1122,360 @@
     // --- Protected Actions ---
     function requestOpenSetup() {
       if (role === 'daughter') {
+        pendingAction = 'open_setup';
+        document.getElementById('unlockPinInput').value = '';
+        document.getElementById('lockModalTabs').classList.add('hidden');
+        switchLockTab('pin');
+        document.getElementById('lockModal').classList.add('open');
+      } else {
+        openSetupModal();
+      }
+    }
+
+    function handleProtectedAction(action) {
+      pendingAction = action;
+      if (!state.sharingActive && action === 'pause') {
+        state.sharingActive = true;
+        state.pauseUntil = 0;
+        addLog('🟢 女儿已重新开启实时位置共享', '🟢 Daughter resumed live GPS sharing', 'daughter', 'alert');
+        startDaughterTracking();
+        pushCloudState();
+        renderUI();
+        showToast(lang === 'zh' ? '已恢复实时位置守护' : 'Live GPS guard resumed');
+        return;
+      }
+      document.getElementById('unlockPinInput').value = '';
+      if (action === 'disconnect') {
+        document.getElementById('lockModalTabs').classList.add('hidden');
+      } else {
+        document.getElementById('lockModalTabs').classList.remove('hidden');
+      }
+      switchLockTab('pin');
+      document.getElementById('lockModal').classList.add('open');
+    }
+
+    function switchLockTab(tab) {
+      document.getElementById('tabPinMode').classList.toggle('active', tab === 'pin');
+      document.getElementById('tabRemoteMode').classList.toggle('active', tab === 'remote');
+      document.getElementById('lockPinPane').classList.toggle('hidden', tab !== 'pin');
+      document.getElementById('lockRemotePane').classList.toggle('hidden', tab !== 'remote');
+    }
+
+    function verifyPinAction() {
+      const entered = document.getElementById('unlockPinInput').value.trim();
+      if (entered !== state.parentPin) {
+        showToast(lang === 'zh' ? '❌ 家长授权密码错误' : '❌ Incorrect Parent PIN');
+        return;
+      }
+      closeModal('lockModal');
+      if (pendingAction === 'open_setup') {
+        openSetupModal();
+      } else if (pendingAction === 'pause') {
+        state.sharingActive = false;
+        stopTracking();
+        addLog('⏸️ 经家长现场密码授权，已暂停位置共享', '⏸️ Location paused via Parent PIN', 'system', 'silent');
+        pushCloudState();
+        renderUI();
+        showToast(lang === 'zh' ? '已通过家长密码暂停共享' : 'Paused via Parent PIN');
+      } else if (pendingAction === 'disconnect') {
+        familyCode = 'UNLINKED';
+        localStorage.setItem('sl_code', familyCode);
+        syncNativeBridge();
+        showToast(lang === 'zh' ? '已断开家庭连接' : 'Family link disconnected');
+        renderUI();
+      }
+    }
+
+    function sendRemoteRequest() {
+      const reason = document.getElementById('pauseReasonSelect').value;
+      const mins = parseInt(document.getElementById('pauseDurationSelect').value, 10) || 60;
+      state.pendingRequest = {
+        action: 'pause',
+        reason,
+        mins,
+        requestedAt: new Date().toTimeString().slice(0, 5)
+      };
+      addLog(`📩 女儿申请暂停定位 (${mins}分钟): ${reason}`, `📩 Daughter requested ${mins}m pause: ${reason}`, 'daughter', 'alert');
+      pushCloudState();
+      closeModal('lockModal');
+      renderUI();
+      showToast(lang === 'zh' ? '申请已发送，等待爸爸批准' : 'Request sent, awaiting Dad’s approval');
+    }
+
+    function respondRequest(approved) {
+      if (!state.pendingRequest) return;
+      const req = state.pendingRequest;
+      const mins = parseInt(req.mins, 10) || 60;
+      state.pendingRequest = null;
+      if (approved) {
+        state.sharingActive = false;
+        state.pauseUntil = Date.now() + mins * 60 * 1000;
+        addLog(`✅ 家长已批准暂停定位 (${mins}分钟后自动恢复)`, `✅ Parent approved ${mins}m pause`, 'parent', 'silent');
+        showToast(lang === 'zh' ? `已批准暂停 ${mins} 分钟` : `Approved ${mins}m pause`);
+      } else {
+        addLog('❌ 家长已拒绝暂停定位申请，继续保持安全守护', '❌ Parent declined pause request; guard remains active', 'parent', 'silent');
+        showToast(lang === 'zh' ? '已拒绝暂停定位申请' : 'Pause request declined');
+      }
+      pushCloudState();
+      renderUI();
+    }
+
+    function togglePinVisibility() {
+      const inp = document.getElementById('parentPinInput');
+      inp.type = inp.type === 'password' ? 'text' : 'password';
+    }
+
+    function saveParentPin() {
+      const val = document.getElementById('parentPinInput').value.trim();
+      if (!/^\d{4}$/.test(val)) {
+        showToast(lang === 'zh' ? '请输入 4 位数字密码' : 'Please enter a 4-digit PIN');
+        return;
+      }
+      state.parentPin = val;
+      localStorage.setItem('sl_pin', val);
+      document.getElementById('parentPinInput').type = 'password';
+      pushCloudState();
+      showToast(lang === 'zh' ? '✅ 家长安全密码已加密保存' : '✅ Parent PIN saved securely');
+    }
+
+    function openSetupModal() {
+      document.getElementById('deviceRoleSelect').value = role;
+      document.getElementById('familyCodeInput').value = familyCode === 'UNLINKED' ? '' : familyCode;
+      document.getElementById('firebaseUrlInput').value = firebaseUrl;
+      document.getElementById('demoModeCheck').checked = demoMode;
+      document.getElementById('setupModal').classList.add('open');
+    }
+
+    function closeModal(id) {
+      document.getElementById(id).classList.remove('open');
+    }
+
+    function saveSetup() {
+      const selectedRole = document.getElementById('deviceRoleSelect').value;
+      const code = document.getElementById('familyCodeInput').value.trim().toUpperCase();
+      const url = document.getElementById('firebaseUrlInput').value.trim().replace(/\/+$/, '');
+      demoMode = document.getElementById('demoModeCheck').checked;
+      if (code) {
+        familyCode = code;
+        localStorage.setItem('sl_code', familyCode);
+      }
+      firebaseUrl = url;
+      localStorage.setItem('sl_fb_url', firebaseUrl);
+      localStorage.setItem('sl_demo', demoMode);
+      closeModal('setupModal');
+      stopTracking();
+      applyLockedRole(selectedRole);
+      fetchCloudState(true);
+    }
+
+    function openGoogleMaps() {
+      window.open(`https://www.google.com/maps/search/?api=1&query=${state.lat},${state.lng}`, '_blank');
+    }
+
+    function renderUI() {
+      const dot = document.getElementById('syncDot');
+      const statusTxt = document.getElementById('syncStatusText');
+      if (firebaseUrl && familyCode && familyCode !== 'UNLINKED') {
+        dot.classList.remove('warn');
+        statusTxt.textContent = lang === 'zh' ? `云端已连接 · 码: ${familyCode}` : `Cloud Synced · Code: ${familyCode}`;
+      } else {
+        dot.classList.add('warn');
+        statusTxt.textContent = lang === 'zh' ? `未连接云端 · 码: ${familyCode}` : `Offline · Code: ${familyCode}`;
+      }
+
+      // Update Marker & Live Route Polyline
+      marker.setLatLng([state.lat, state.lng]);
+      map.panTo([state.lat, state.lng]);
+      const pts = (state.routeHistory || []).map(p => [p.lat, p.lng]);
+      routePolyline.setLatLngs(pts);
+      document.getElementById('trailPointsVal').textContent =
+        (lang === 'zh' ? `${pts.length} 个移动坐标点` : `${pts.length} route points`);
+
+      // Draw Safe Zone Circles on Map & Render Safe Zone List
+      zoneCirclesLayer.clearLayers();
+      const zones = state.safeZones || [];
+      let activeZoneObj = null;
+
+      zones.forEach(z => {
+        const dist = getDistanceMeters(state.lat, state.lng, z.lat, z.lng);
+        const inside = dist <= (z.radius || 150);
+        if (inside) activeZoneObj = z;
+
+        L.circle([z.lat, z.lng], {
+          radius: z.radius || 150,
+          color: inside ? '#10B981' : '#8B5CF6',
+          fillColor: inside ? '#10B981' : '#8B5CF6',
+          fillOpacity: 0.14,
+          weight: 2
+        }).bindPopup(z.name).addTo(zoneCirclesLayer);
+      });
+
+      const zoneBadge = document.getElementById('currentZoneBadge');
+      const dZoneBadge = document.getElementById('daughterZoneBadge');
+      if (activeZoneObj) {
+        zoneBadge.textContent = lang === 'zh' ? `🟢 在安全点：${activeZoneObj.name}` : `🟢 At: ${activeZoneObj.name}`;
+        zoneBadge.style.background = '#D1FAE5';
+        zoneBadge.style.color = '#065F46';
+        dZoneBadge.textContent = zoneBadge.textContent;
+      } else {
+        zoneBadge.textContent = lang === 'zh' ? '🚶 移动/安全点外' : '🚶 Moving / Outside Zone';
+        zoneBadge.style.background = '#FCE7F3';
+        zoneBadge.style.color = '#BE185D';
+        dZoneBadge.textContent = zoneBadge.textContent;
+      }
+
+      const zonesListEl = document.getElementById('safeZonesList');
+      zonesListEl.innerHTML = zones.length === 0
+        ? `<div style="font-size:12px; color:var(--muted);">${lang === 'zh' ? '暂未添加安全点，点击右上角“+ 添加安全点”设置家里或学校。' : 'No safe zones yet.'}</div>`
+        : zones.map(z => {
+            const inside = activeZoneObj && activeZoneObj.id === z.id;
+            return `
+              <div class="zone-item ${inside ? 'active-zone' : ''}">
+                <div>
+                  <div class="zone-name">${z.name} ${inside ? '🟢' : ''}</div>
+                  <div class="zone-meta">${z.lat}, ${z.lng} · ${lang === 'zh' ? '半径' : 'Radius'} ${z.radius}m</div>
+                </div>
+                <button class="btn btn-outline btn-xs" onclick="deleteSafeZone('${z.id}')">🗑️</button>
+              </div>
+            `;
+          }).join('');
+
+      document.getElementById('lastUpdateVal').textContent = state.updatedAt;
+      document.getElementById('parentPinInput').value = state.parentPin;
+
+      // SOS Banner
+      const sosBanner = document.getElementById('sosBanner');
+      if (state.sosEvent && state.sosEvent.active) {
+        sosBanner.classList.remove('hidden');
+        document.getElementById('sosDetailText').textContent = lang === 'zh'
+          ? `触发时间：${state.sosEvent.time} | 坐标：${state.sosEvent.lat}, ${state.sosEvent.lng}`
+          : `Triggered at ${state.sosEvent.time} | Coords: ${state.sosEvent.lat}, ${state.sosEvent.lng}`;
+      } else {
+        sosBanner.classList.add('hidden');
+      }
+
+      // Approval Banner
+      const banner = document.getElementById('approvalBanner');
+      if (state.pendingRequest) {
+        banner.classList.remove('hidden');
+        document.getElementById('reqDetailText').textContent =
+          `${state.pendingRequest.reason} (${state.pendingRequest.mins} min · ${state.pendingRequest.requestedAt})`;
+      } else {
+        banner.classList.add('hidden');
+      }
+
+      // Daughter controls
+      const toggleBtn = document.getElementById('gpsToggleBtn');
+      toggleBtn.className = 'switch-pill ' + (state.sharingActive ? 'switch-on' : 'switch-off');
+      toggleBtn.textContent = state.sharingActive
+        ? (lang === 'zh' ? '已开启 · 点击管理' : 'ON · Manage')
+        : (lang === 'zh' ? '已暂停 · 点击恢复' : 'PAUSED · Resume');
+      document.getElementById('currentCodeDisplay').textContent =
+        (lang === 'zh' ? '当前连接码: ' : 'Current Code: ') + familyCode;
+
+      // Timeline
+      const tl = document.getElementById('timelineList');
+      tl.innerHTML = state.logs.map(item => {
+        const dotCls = item.level === 'sos' ? 'sos' : (item.level === 'silent' ? 'silent' : '');
+        return `
+          <div class="timeline-item">
+            <div class="tl-dot ${dotCls}"></div>
+            <div>
+              <div style="font-weight:600;">${lang === 'zh' ? item.zh : item.en}</div>
+              <div class="tl-time">${item.time}</div>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    // Polling loop
+    setInterval(() => {
+      if (!state.sharingActive && state.pauseUntil > 0 && Date.now() >= state.pauseUntil) {
+        state.sharingActive = true;
+        state.pauseUntil = 0;
+        addLog('🔔 暂停时间已到，系统自动恢复 GPS 安全守护', '🔔 Pause expired; GPS guard auto-resumed', 'system', 'silent');
+        if (role === 'daughter') startDaughterTracking();
+        pushCloudState();
+        renderUI();
+      }
+      if (demoMode && state.sharingActive && role === 'daughter') {
+        updateCoordinates(state.lat + (Math.random() - 0.35) * 0.0012, state.lng + (Math.random() - 0.35) * 0.0012);
+      }
+      if (firebaseUrl && familyCode && familyCode !== 'UNLINKED') {
+        fetchCloudState(false);
+      }
+    }, 5000);
+
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) {
+        fetchCloudState(false);
+      }
+    });
+
+    const SWEET_LINES = {
+      zh: [
+        '爸爸正在守护着你呢',
+        '爸爸永远都是你最坚强的后盾'
+      ],
+      en: [
+        'Daddy is watching over you safely',
+        'Daddy will always be your strongest shield'
+      ]
+    };
+
+    function formatPlaceForSpeech(rawName) {
+      const parts = String(rawName || '').split('|').map(s => s.trim());
+      const picked = (lang === 'en' && parts.length > 1) ? parts[1] : parts[0];
+      return picked.replace(/[^\u4e00-\u9fa5a-zA-Z0-9\s’']/g, '').trim() || (lang === 'en' ? 'Safe Zone' : '安全点');
+    }
+
+    function announceSafeArrivalToDaughter(rawZoneName) {
+      const place = formatPlaceForSpeech(rawZoneName);
+      const line = lang === 'en'
+        ? `You have arrived safely at ${place}. I have quietly let Daddy know for you`
+        : `已经安全到达${place}啦，已经帮你轻轻告诉爸爸咯`;
+      const el = document.getElementById('sweetGreetingText');
+      if (el) el.textContent = '💖 “' + line + '”';
+      speakSweetText(line);
+    }
+
+    function speakSweetText(text) {
+      if (window.SafeLinkNative && typeof window.SafeLinkNative.speakSweetVoice === 'function') {
+        try {
+          window.SafeLinkNative.speakSweetVoice(text, lang);
+          return;
+        } catch (e) {}
+      }
+      if ('speechSynthesis' in window) {
+        try {
+          window.speechSynthesis.cancel();
+          const u = new SpeechSynthesisUtterance(text);
+          u.lang = lang === 'en' ? 'en-US' : 'zh-CN';
+          u.pitch = 1.38;
+          u.rate = 0.95;
+          window.speechSynthesis.speak(u);
+        } catch (e) {}
+      }
+    }
+
+    function playRandomSweetGreeting(speakAudio = true) {
+      const pool = SWEET_LINES[lang] || SWEET_LINES.zh;
+      const line = pool[Math.floor(Math.random() * pool.length)];
+      const el = document.getElementById('sweetGreetingText');
+      if (el) el.textContent = '💖 “' + line + '”';
+      if (speakAudio) {
+        if (window.SafeLinkNative && typeof window.SafeLinkNative.playWelcomeVoice === 'function') {
+          try {
+            window.SafeLinkNative.playWelcomeVoice(line, lang);
+            return;
+          } catch (e) {}
+        }
+        speakSweetText(line);
+      }
+    }
+
+    if (role === 'daughter') {
         pendingAction = 'open_setup';
         document.getElementById('unlockPinInput').value = '';
         document.getElementById('lockModalTabs').classList.add('hidden');

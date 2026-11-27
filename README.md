@@ -1,11 +1,11 @@
-# 守护星 SafeLink Family v6 (方案 B：自然轻柔高音男声风格 + 电子围栏 + 轻声单音 Beep)
+# 守护星 SafeLink Family v7 (甜美少女语音 + 预留 MJ 自定义音频槽位)
 
-## v6 语音与守护升级
-1. **自然轻柔高音男声调校（模拟 MJ 平时温柔说话神韵）**：
-   - 自动筛选手机系统里最高音质的本地男声语音包（避开机械女声与尖锐高频），将音调设为自然的偏高温柔男声区间（`Pitch 1.15`），语速放缓至从容轻柔的节奏（`Rate 0.85`），并在台词中加入自然气口停顿：
-   - **进入 App 欢迎语（随机轮换）**：
-     - 英文：*"Hey... Daddy is watching over you safely, alright?"* / *"Remember, Daddy will always be your strongest shield... take care of yourself."*
-     - 中文：*“嘿……爸爸正在守护着你呢，放心吧。”* / *“记住哦，爸爸永远都是你最坚强的后盾。”*
-   - **到达安全点温柔提示**：*"You've arrived safely at [Place]... I've quietly let Daddy know for you."*
-   - **每晚 23:00 后台晚安语音**：*"It's getting late... time to get some rest. Goodnight, sweetheart."*
-2. **完整保留全部核心安全功能**：安全点静音免打扰、离开安全点单音轻声 `Beep` + 轻震动、SOS 即刻强铃声警报、实时轨迹绘制与云端同步。
+## v7 特性说明
+1. **恢复甜美卡通少女声线（默认生效）**：
+   - 自动锁定女声语音包并调高甜美音调（中文 `Pitch 1.38` / 英文 `Pitch 1.36`），支持中英双语自动切换。
+   - **进入 App 随机播报**：*“爸爸正在守护着你呢”* / *“爸爸永远都是你最坚强的后盾”*（英文对应 *“Daddy is watching over you safely”* / *“Daddy will always be your strongest shield”*）。
+   - **到达安全点温柔播报**：*“已经安全到达[地点]啦，已经帮你轻轻告诉爸爸咯”*。
+   - **每晚 23:00 后台晚安语音**：*“早点休息哦，晚安，我的宝贝”*。
+2. **随时无缝升级为 MJ / 真人音频（零代码改动）**：
+   - 工程内已建好 `assets/voices/` 文件夹。日后你有了 MJ 声线或自己的录音文件，只需把文件命名为 `welcome_1.mp3`、`welcome_2.mp3`、`goodnight.mp3` 传进 GitHub 的 `assets/voices/` 文件夹重新打包，App 就会自动优先播放这些真实音频！
+3. **完整保留全部安全守护功能**：安全点免打扰静音通知、离开安全点单音轻声 `Beep` + 轻震动、SOS 即刻强铃声警报、实时轨迹绘制与云端同步。
