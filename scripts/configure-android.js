@@ -810,7 +810,7 @@ public class SafeLinkGuardService extends Service {
         StringBuilder sb = new StringBuilder();
         for (int i = 0; i < picked.length(); i++) {
             char c = picked.charAt(i);
-            if (Character.isLetterOrDigit(c) || c == ' ' || c == '\'' || c == '\u2019') {
+            if (Character.isLetterOrDigit(c) || c == ' ' || (int) c == 39 || (int) c == 8217) {
                 sb.append(c);
             }
         }
@@ -1248,7 +1248,7 @@ public class MainActivity extends BridgeActivity {
                 obj.put("batteryOk", batteryOk);
                 return obj.toString();
             } catch (Exception e) {
-                return "{\"fg\":false,\"bg\":false,\"batteryOk\":false}";
+                char q = (char) 34; return "{" + q + "fg" + q + ":false," + q + "bg" + q + ":false," + q + "batteryOk" + q + ":false}";
             }
         }
 
