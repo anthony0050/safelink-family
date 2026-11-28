@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>守护星 SafeLink v7.2</title>
+  <title>守护星 SafeLink v7.4</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <style>
@@ -357,7 +357,10 @@
 
     <!-- Shared Timeline Card -->
     <div class="card">
-      <div class="card-title" data-i18n="timelineTitle">🕒 今日行程与围栏自动记录</div>
+      <div class="card-title">
+        <span data-i18n="timelineTitle">🕒 近期行程与围栏记录 (保留今昨两天)</span>
+        <button id="pruneLogsBtn" class="btn btn-outline btn-xs" onclick="manualPruneOldLogs()" data-i18n="pruneLogsBtn">🧹 清除前天及更早日志</button>
+      </div>
       <div id="timelineList"></div>
     </div>
   </div>
@@ -497,7 +500,7 @@
       isMoving: false,
       routeHistory: [],
       logs: [
-        { time: '07:30', zh: '🛡️ 守护星已启动电子围栏与轨迹守护', en: '🛡️ SafeLink geofence & route guard started', sender: 'system', level: 'silent' }
+        { date: new Date().toLocaleDateString('en-CA'), ts: Date.now(), time: new Date().toTimeString().slice(0, 5), zh: '🛡️ 守护星已启动电子围栏与轨迹守护', en: '🛡️ SafeLink geofence & route guard started', sender: 'system', level: 'silent' }
       ]
     };
 
@@ -537,7 +540,8 @@
         chkGrandma: '已到嫲嫲家 (静音)', replayVoiceBtn: '🔊 再听一次',
         sosBtn: '🆘 紧急情况 · 一键发送有声 SOS 求助',
         waSosBtn: '💬 同时通过 WhatsApp 发送紧急定位链接',
-        timelineTitle: '🕒 今日行程与围栏自动记录',
+        timelineTitle: '🕒 近期行程与围栏记录 (保留今昨两天)',
+        pruneLogsBtn: '🧹 清除前天及更早日志',
         addZoneModalTitle: '📍 添加新的常用安全点',
         zonePresetLbl: '快速选择或输入地点名称',
         zoneCoordsLbl: '坐标（默认填入女儿当前所在位置，也可手动修改）',
@@ -594,7 +598,8 @@
         chkGrandma: 'At Grandma’s (Silent)', replayVoiceBtn: '🔊 Replay',
         sosBtn: '🆘 EMERGENCY · Loud SOS Alarm',
         waSosBtn: '💬 Also Send SOS Link via WhatsApp',
-        timelineTitle: '🕒 Today’s Geofence & Journey Log',
+        timelineTitle: '🕒 Recent Logs (Today & Yesterday)',
+        pruneLogsBtn: '🧹 Clear Older Logs',
         addZoneModalTitle: '📍 Add New Safe Zone',
         zonePresetLbl: 'Quick Preset or Custom Name',
         zoneCoordsLbl: 'Coordinates (Defaults to daughter’s current location)',
@@ -862,6 +867,11 @@
           }
           if (!data.routeHistory) data.routeHistory = [];
           state = { ...state, ...data };
+          const prunedFetch = normalizeAndPruneLogs(state.logs || []);
+          state.logs = prunedFetch.logs;
+          if (prunedFetch.removedCount > 0) {
+            pushCloudState({ logs: state.logs });
+          }
           if (role === 'daughter' && prevSharing && !state.sharingActive) {
             stopTracking();
           } else if (role === 'daughter' && !prevSharing && state.sharingActive) {
@@ -1187,11 +1197,65 @@
       showToast(lang === 'zh' ? '已清除旧轨迹，重新开始记录' : 'Cleared old trail');
     }
 
+    // --- Date & Log Retention Helpers (Keep Today & Yesterday; Auto/Manual Purge Older) ---
+    function getLocalDateStr(daysOffset = 0) {
+      const d = new Date();
+      d.setDate(d.getDate() + daysOffset);
+      const y = d.getFullYear();
+      const m = String(d.getMonth() + 1).padStart(2, '0');
+      const day = String(d.getDate()).padStart(2, '0');
+      return `${y}-${m}-${day}`;
+    }
+
+    function normalizeAndPruneLogs(logsArr) {
+      if (!Array.isArray(logsArr)) return { logs: [], removedCount: 0 };
+      const todayStr = getLocalDateStr(0);
+      const yesterdayStr = getLocalDateStr(-1);
+      let removedCount = 0;
+      const kept = [];
+
+      for (const item of logsArr) {
+        if (!item || typeof item !== 'object') continue;
+        if (!item.date) {
+          item.date = todayStr;
+        }
+        if (item.date >= yesterdayStr) {
+          kept.push(item);
+        } else {
+          removedCount++;
+        }
+      }
+      return { logs: kept.slice(0, 100), removedCount };
+    }
+
+    function manualPruneOldLogs() {
+      const { logs, removedCount } = normalizeAndPruneLogs(state.logs || []);
+      state.logs = logs;
+      if (removedCount > 0) {
+        pushCloudState();
+        renderUI();
+        showToast(
+          lang === 'zh'
+            ? `🧹 已清除 ${removedCount} 条前天及更早的日志（保留今天与昨天）`
+            : `🧹 Cleared ${removedCount} logs older than yesterday`
+        );
+      } else {
+        renderUI();
+        showToast(
+          lang === 'zh'
+            ? '✨ 目前没有前天或更早的日志（今天和昨天的日志受保护保留）'
+            : '✨ No logs older than yesterday to clear'
+        );
+      }
+    }
+
     // --- Daughter Check-In & SOS ---
     function addLog(zh, en, sender = 'daughter', level = 'silent') {
+      const todayStr = getLocalDateStr(0);
       const timeStr = new Date().toTimeString().slice(0, 5);
-      state.logs.unshift({ time: timeStr, zh, en, sender, level });
-      if (state.logs.length > 30) state.logs.pop();
+      const current = normalizeAndPruneLogs(state.logs || []).logs;
+      current.unshift({ date: todayStr, ts: Date.now(), time: timeStr, zh, en, sender, level });
+      state.logs = normalizeAndPruneLogs(current).logs;
     }
 
     function sendCheckin(zh, en, level = 'silent') {
@@ -1499,24 +1563,48 @@
       document.getElementById('currentCodeDisplay').textContent =
         (lang === 'zh' ? '当前连接码: ' : 'Current Code: ') + familyCode;
 
+      // Auto-prune logs older than yesterday on render & show/hide manual button for Parent
+      const pruneBtn = document.getElementById('pruneLogsBtn');
+      if (pruneBtn) {
+        pruneBtn.classList.toggle('hidden', role !== 'parent');
+      }
+      const prunedRender = normalizeAndPruneLogs(state.logs || []);
+      state.logs = prunedRender.logs;
+      const todayStr = getLocalDateStr(0);
+      const yesterdayStr = getLocalDateStr(-1);
+
       // Timeline
       const tl = document.getElementById('timelineList');
-      tl.innerHTML = state.logs.map(item => {
-        const dotCls = item.level === 'sos' ? 'sos' : (item.level === 'silent' ? 'silent' : '');
-        return `
-          <div class="timeline-item">
-            <div class="tl-dot ${dotCls}"></div>
-            <div>
-              <div style="font-weight:600;">${lang === 'zh' ? item.zh : item.en}</div>
-              <div class="tl-time">${item.time}</div>
-            </div>
-          </div>
-        `;
-      }).join('');
+      tl.innerHTML = state.logs.length === 0
+        ? `<div style="font-size:12px; color:var(--muted);">${lang === 'zh' ? '今天和昨天暂无行程记录' : 'No logs for today or yesterday'}</div>`
+        : state.logs.map(item => {
+            const dotCls = item.level === 'sos' ? 'sos' : (item.level === 'silent' ? 'silent' : '');
+            let dayTag = item.date || todayStr;
+            if (dayTag === todayStr) {
+              dayTag = lang === 'zh' ? '今天' : 'Today';
+            } else if (dayTag === yesterdayStr) {
+              dayTag = lang === 'zh' ? '昨天' : 'Yesterday';
+            }
+            return `
+              <div class="timeline-item">
+                <div class="tl-dot ${dotCls}"></div>
+                <div>
+                  <div style="font-weight:600;">${lang === 'zh' ? item.zh : item.en}</div>
+                  <div class="tl-time">${dayTag} · ${item.time}</div>
+                </div>
+              </div>
+            `;
+          }).join('');
     }
 
     // Polling loop
     setInterval(() => {
+      const midnightPrune = normalizeAndPruneLogs(state.logs || []);
+      if (midnightPrune.removedCount > 0) {
+        state.logs = midnightPrune.logs;
+        pushCloudState({ logs: state.logs });
+        renderUI();
+      }
       if (!state.sharingActive && state.pauseUntil > 0 && Date.now() >= state.pauseUntil) {
         state.sharingActive = true;
         state.pauseUntil = 0;

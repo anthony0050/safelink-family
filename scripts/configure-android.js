@@ -736,9 +736,41 @@ public class SafeLinkGuardService extends Service {
         conn.disconnect();
     }
 
+    private String getLocalDateOffsetStr(int daysOffset) {
+        Calendar cal = Calendar.getInstance();
+        cal.add(Calendar.DAY_OF_YEAR, daysOffset);
+        return new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(cal.getTime());
+    }
+
+    private void pruneLogsKeepTodayAndYesterday(JSONArray logs) {
+        try {
+            String todayStr = getLocalDateOffsetStr(0);
+            String yesterdayStr = getLocalDateOffsetStr(-1);
+            JSONArray kept = new JSONArray();
+            for (int i = 0; i < logs.length(); i++) {
+                JSONObject item = logs.optJSONObject(i);
+                if (item == null) continue;
+                String itemDate = item.optString("date", "");
+                if (itemDate.isEmpty()) {
+                    itemDate = todayStr;
+                    item.put("date", itemDate);
+                }
+                if (itemDate.compareTo(yesterdayStr) >= 0) {
+                    kept.put(item);
+                    if (kept.length() >= 100) break;
+                }
+            }
+            while (logs.length() > 0) logs.remove(0);
+            for (int i = 0; i < kept.length(); i++) logs.put(kept.get(i));
+        } catch (Exception ignored) {}
+    }
+
     private void prependLog(JSONArray logs, String zh, String en, String sender, String level) {
         try {
+            String todayStr = getLocalDateOffsetStr(0);
             JSONObject entry = new JSONObject();
+            entry.put("date", todayStr);
+            entry.put("ts", System.currentTimeMillis());
             entry.put("time", new SimpleDateFormat("HH:mm", Locale.US).format(new Date()));
             entry.put("zh", zh);
             entry.put("en", en);
@@ -747,19 +779,32 @@ public class SafeLinkGuardService extends Service {
 
             JSONArray updated = new JSONArray();
             updated.put(entry);
-            int limit = Math.min(logs.length(), 29);
-            for (int i = 0; i < limit; i++) {
+            for (int i = 0; i < logs.length(); i++) {
                 updated.put(logs.get(i));
             }
+            pruneLogsKeepTodayAndYesterday(updated);
             while (logs.length() > 0) logs.remove(0);
             for (int i = 0; i < updated.length(); i++) logs.put(updated.get(i));
         } catch (Exception ignored) {}
     }
 
     private String formatPlaceForSpeech(String rawName, String lang) {
-        String[] parts = String.valueOf(rawName).split("\\|");
-        String picked = ("en".equals(lang) && parts.length > 1) ? parts[1].trim() : parts[0].trim();
-        String cleaned = picked.replaceAll("[^\\u4e00-\\u9fa5a-zA-Z0-9\\s’']", "").trim();
+        String s = String.valueOf(rawName);
+        int pipeIdx = s.indexOf('|');
+        String picked;
+        if (pipeIdx >= 0) {
+            picked = "en".equals(lang) ? s.substring(pipeIdx + 1).trim() : s.substring(0, pipeIdx).trim();
+        } else {
+            picked = s.trim();
+        }
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < picked.length(); i++) {
+            char c = picked.charAt(i);
+            if (Character.isLetterOrDigit(c) || c == ' ' || c == '\'' || c == '’') {
+                sb.append(c);
+            }
+        }
+        String cleaned = sb.toString().trim();
         return cleaned.isEmpty() ? ("en".equals(lang) ? "Safe Zone" : "安全点") : cleaned;
     }
 
