@@ -110,6 +110,16 @@ if (!manifest.includes('SafeLinkGuardService')) {
 fs.writeFileSync(manifestPath, manifest, 'utf8');
 fs.mkdirSync(javaPkgDir, { recursive: true });
 
+// 1b. Ensure UTF-8 encoding in android/app/build.gradle
+const appBuildGradlePath = path.join(__dirname, '..', 'android', 'app', 'build.gradle');
+if (fs.existsSync(appBuildGradlePath)) {
+  let gradleContent = fs.readFileSync(appBuildGradlePath, 'utf8');
+  if (!gradleContent.includes("encoding = 'UTF-8'")) {
+    gradleContent += `\nandroid {\n    compileOptions {\n        encoding = 'UTF-8'\n    }\n}\n`;
+    fs.writeFileSync(appBuildGradlePath, gradleContent, 'utf8');
+  }
+}
+
 // 2. Hybrid Voice Helper (Custom MP3 slots + Sweet Anime-Girl TTS)
 const sweetVoiceHelperJava = `package com.safelink.family;
 
@@ -800,7 +810,7 @@ public class SafeLinkGuardService extends Service {
         StringBuilder sb = new StringBuilder();
         for (int i = 0; i < picked.length(); i++) {
             char c = picked.charAt(i);
-            if (Character.isLetterOrDigit(c) || c == ' ' || c == '\'' || c == '’') {
+            if (Character.isLetterOrDigit(c) || c == ' ' || c == '\'' || c == '\u2019') {
                 sb.append(c);
             }
         }
