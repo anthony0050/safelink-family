@@ -48,8 +48,7 @@ function createSoftBeepWav() {
 }
 createSoftBeepWav();
 
-// 0b. Auto-copy any future custom audio files from assets/voices/ into android res/raw/
-// Supported filenames: welcome_1.mp3, welcome_2.mp3, welcome_3.mp3, goodnight.mp3 (or .wav / .ogg)
+// 0b. Auto-copy any custom audio files from assets/voices/ into android res/raw/
 if (fs.existsSync(customVoicesDir)) {
   const files = fs.readdirSync(customVoicesDir);
   for (const file of files) {
@@ -75,6 +74,7 @@ const permissions = [
   'android.permission.FOREGROUND_SERVICE',
   'android.permission.FOREGROUND_SERVICE_LOCATION',
   'android.permission.FOREGROUND_SERVICE_DATA_SYNC',
+  'android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS',
   'android.permission.WAKE_LOCK',
   'android.permission.POST_NOTIFICATIONS',
   'android.permission.VIBRATE'
@@ -102,7 +102,7 @@ if (!manifest.includes('SafeLinkGuardService')) {
             android:enabled="true"
             android:exported="false"
             android:stopWithTask="false"
-            android:foregroundServiceType="dataSync" />
+            android:foregroundServiceType="location|dataSync" />
     </application>`;
   manifest = manifest.replace('</application>', serviceXml);
 }
@@ -110,9 +110,7 @@ if (!manifest.includes('SafeLinkGuardService')) {
 fs.writeFileSync(manifestPath, manifest, 'utf8');
 fs.mkdirSync(javaPkgDir, { recursive: true });
 
-// 2. Hybrid Voice Helper:
-//    - Checks res/raw for custom audio clips (welcome_1, welcome_2, welcome_3, goodnight) first!
-//    - If no custom audio files are present yet, uses Sweet Anime-Girl TTS voice (female voice + high pitch 1.38f).
+// 2. Hybrid Voice Helper (Custom MP3 slots + Sweet Anime-Girl TTS)
 const sweetVoiceHelperJava = `package com.safelink.family;
 
 import android.content.Context;
@@ -321,9 +319,13 @@ public class SweetVoiceHelper {
 
 fs.writeFileSync(path.join(javaPkgDir, 'SweetVoiceHelper.java'), sweetVoiceHelperJava, 'utf8');
 
-// 3. Foreground Service (uses playGoodnightOrFallback at 23:00)
+// 3. Foreground Service:
+//    - Parent mode: polls Firebase for SOS, pause requests, and geofence logs
+//    - Daughter mode: runs native Android LocationManager (GPS + Network) continuously even when screen is locked,
+//      evaluates safe-zone arrivals/departures, records route trail, and PATCHes Firebase directly!
 const guardServiceJava = `package com.safelink.family;
 
+import android.Manifest;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -332,14 +334,22 @@ import android.app.Service;
 import android.content.ContentResolver;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
 import android.content.pm.ServiceInfo;
+import android.location.Location;
+import android.location.LocationListener;
+import android.location.LocationManager;
 import android.media.AudioAttributes;
 import android.media.RingtoneManager;
 import android.net.Uri;
 import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
 import android.os.IBinder;
+import android.os.Looper;
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
+import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.net.URLEncoder;
@@ -357,6 +367,12 @@ public class SafeLinkGuardService extends Service {
     private static final String CHANNEL_SOS = "safelink_sos_urgent";
     private volatile boolean running = false;
     private Thread workerThread;
+    private LocationManager locationManager;
+    private LocationListener nativeLocationListener;
+    private boolean locationUpdatesActive = false;
+    private volatile long lastNativePushMs = 0L;
+    private volatile double lastPushedLat = 0.0;
+    private volatile double lastPushedLng = 0.0;
 
     @Override
     public void onCreate() {
@@ -377,13 +393,25 @@ public class SafeLinkGuardService extends Service {
                     : (isEn ? "SafeLink · Daddy's Safety Guard" : "守护星 SafeLink · 爸爸的贴心守护");
             String text = "parent".equals(role)
                     ? (isEn ? "Silent arrival · Soft beep departure · Loud SOS" : "安全点静音 · 离开轻声 Beep · SOS 强铃声警报")
-                    : (isEn ? "Gently watching over your journey" : "正在后台温柔守护你的每一步安全");
+                    : (isEn ? "Live GPS & geofence guard active in background" : "正在后台实时守护你的定位与行程安全");
 
             Notification notification = buildServiceNotification(title, text);
+            boolean hasLocPerm = hasForegroundLocationPermission();
+
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                startForeground(1001, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
+                int fgTypes = ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC;
+                if ("daughter".equals(role) && hasLocPerm) {
+                    fgTypes |= ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION;
+                }
+                startForeground(1001, notification, fgTypes);
             } else {
                 startForeground(1001, notification);
+            }
+
+            if ("daughter".equals(role) && hasLocPerm) {
+                startNativeLocationUpdates();
+            } else {
+                stopNativeLocationUpdates();
             }
 
             if (!running) {
@@ -396,6 +424,91 @@ public class SafeLinkGuardService extends Service {
             stopSelf();
             return START_NOT_STICKY;
         }
+    }
+
+    private boolean hasForegroundLocationPermission() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return true;
+        return checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                || checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    private void startNativeLocationUpdates() {
+        new Handler(Looper.getMainLooper()).post(() -> {
+            try {
+                if (locationUpdatesActive || !hasForegroundLocationPermission()) return;
+                locationManager = (LocationManager) getSystemService(LOCATION_SERVICE);
+                if (locationManager == null) return;
+
+                nativeLocationListener = new LocationListener() {
+                    @Override
+                    public void onLocationChanged(Location location) {
+                        if (location != null) {
+                            handleNativeLocationFix(location, false);
+                        }
+                    }
+                    @Override public void onStatusChanged(String provider, int status, Bundle extras) {}
+                    @Override public void onProviderEnabled(String provider) {}
+                    @Override public void onProviderDisabled(String provider) {}
+                };
+
+                try {
+                    if (locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
+                        locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 10000L, 10f, nativeLocationListener, Looper.getMainLooper());
+                    }
+                } catch (SecurityException ignored) {}
+
+                try {
+                    if (locationManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
+                        locationManager.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 12000L, 15f, nativeLocationListener, Looper.getMainLooper());
+                    }
+                } catch (SecurityException ignored) {}
+
+                locationUpdatesActive = true;
+
+                // Grab immediate last known location if available
+                Location bestLast = null;
+                try {
+                    Location gpsLast = locationManager.getLastKnownLocation(LocationManager.GPS_PROVIDER);
+                    Location netLast = locationManager.getLastKnownLocation(LocationManager.NETWORK_PROVIDER);
+                    if (gpsLast != null && netLast != null) {
+                        bestLast = gpsLast.getTime() >= netLast.getTime() ? gpsLast : netLast;
+                    } else {
+                        bestLast = gpsLast != null ? gpsLast : netLast;
+                    }
+                } catch (SecurityException ignored) {}
+                if (bestLast != null) {
+                    handleNativeLocationFix(bestLast, true);
+                }
+            } catch (Exception ignored) {}
+        });
+    }
+
+    private void stopNativeLocationUpdates() {
+        new Handler(Looper.getMainLooper()).post(() -> {
+            try {
+                if (locationManager != null && nativeLocationListener != null) {
+                    locationManager.removeUpdates(nativeLocationListener);
+                }
+            } catch (Exception ignored) {}
+            locationUpdatesActive = false;
+        });
+    }
+
+    private void handleNativeLocationFix(Location loc, boolean forceImmediate) {
+        final double lat = Math.round(loc.getLatitude() * 1000000.0) / 1000000.0;
+        final double lng = Math.round(loc.getLongitude() * 1000000.0) / 1000000.0;
+        if (lat == 0.0 && lng == 0.0) return;
+
+        long now = System.currentTimeMillis();
+        double moved = haversineMeters(lat, lng, lastPushedLat, lastPushedLng);
+        if (!forceImmediate && (now - lastNativePushMs < 10000L) && moved < 12.0) {
+            return;
+        }
+        lastNativePushMs = now;
+        lastPushedLat = lat;
+        lastPushedLng = lng;
+
+        new Thread(() -> syncDaughterLocationToFirebase(lat, lng)).start();
     }
 
     private void pollLoop() {
@@ -411,7 +524,24 @@ public class SafeLinkGuardService extends Service {
                         checkFirebaseForAlerts(prefs, fbUrl, code);
                     }
                 } else if ("daughter".equals(role)) {
+                    if (hasForegroundLocationPermission() && !locationUpdatesActive) {
+                        startNativeLocationUpdates();
+                    }
                     checkGoodnightSchedule(prefs);
+                    // Periodic fallback fix every ~25s even if stationary
+                    if (hasForegroundLocationPermission() && locationManager != null
+                            && (System.currentTimeMillis() - lastNativePushMs > 25000L)) {
+                        try {
+                            Location gpsLast = locationManager.getLastKnownLocation(LocationManager.GPS_PROVIDER);
+                            Location netLast = locationManager.getLastKnownLocation(LocationManager.NETWORK_PROVIDER);
+                            Location best = (gpsLast != null && netLast != null)
+                                    ? (gpsLast.getTime() >= netLast.getTime() ? gpsLast : netLast)
+                                    : (gpsLast != null ? gpsLast : netLast);
+                            if (best != null) {
+                                handleNativeLocationFix(best, true);
+                            }
+                        } catch (SecurityException ignored) {}
+                    }
                 }
                 Thread.sleep(7000);
             } catch (InterruptedException e) {
@@ -420,6 +550,227 @@ public class SafeLinkGuardService extends Service {
                 try { Thread.sleep(10000); } catch (InterruptedException ie) { break; }
             }
         }
+    }
+
+    private synchronized void syncDaughterLocationToFirebase(double lat, double lng) {
+        try {
+            SharedPreferences prefs = getSharedPreferences("SafeLinkPrefs", MODE_PRIVATE);
+            String role = prefs.getString("role", "parent");
+            String code = prefs.getString("familyCode", "");
+            String fbUrl = prefs.getString("firebaseUrl", "");
+            if (!"daughter".equals(role) || code.isEmpty() || fbUrl.isEmpty() || "UNLINKED".equals(code)) {
+                return;
+            }
+
+            String cleanUrl = fbUrl.replaceAll("/+$", "");
+            String endpoint = cleanUrl + "/families/" + URLEncoder.encode(code, "UTF-8") + ".json";
+
+            JSONObject root = new JSONObject();
+            HttpURLConnection getConn = (HttpURLConnection) new URL(endpoint).openConnection();
+            getConn.setRequestMethod("GET");
+            getConn.setConnectTimeout(6000);
+            getConn.setReadTimeout(6000);
+            if (getConn.getResponseCode() == 200) {
+                BufferedReader reader = new BufferedReader(new InputStreamReader(getConn.getInputStream(), "UTF-8"));
+                StringBuilder sb = new StringBuilder();
+                String line;
+                while ((line = reader.readLine()) != null) sb.append(line);
+                reader.close();
+                String body = sb.toString();
+                if (body != null && !body.equals("null") && !body.isEmpty()) {
+                    root = new JSONObject(body);
+                }
+            }
+
+            boolean sharingActive = root.optBoolean("sharingActive", true);
+            long pauseUntil = root.optLong("pauseUntil", 0L);
+            JSONArray logs = root.optJSONArray("logs");
+            if (logs == null) logs = new JSONArray();
+
+            JSONObject patch = new JSONObject();
+            boolean logsChanged = false;
+
+            if (!sharingActive && pauseUntil > 0L && System.currentTimeMillis() >= pauseUntil) {
+                sharingActive = true;
+                pauseUntil = 0L;
+                patch.put("sharingActive", true);
+                patch.put("pauseUntil", 0L);
+                prependLog(logs,
+                        "🔔 暂停时间已到，系统自动恢复 GPS 安全守护",
+                        "🔔 Pause expired; GPS guard auto-resumed",
+                        "system", "silent");
+                logsChanged = true;
+            }
+
+            if (!sharingActive) {
+                if (logsChanged) {
+                    patch.put("logs", logs);
+                    sendFirebasePatch(endpoint, patch);
+                }
+                return;
+            }
+
+            JSONArray safeZones = root.optJSONArray("safeZones");
+            String currentZoneId = root.optString("currentZoneId", "");
+            double anchorLat = root.optDouble("anchorLat", lat);
+            double anchorLng = root.optDouble("anchorLng", lng);
+            boolean isMoving = root.optBoolean("isMoving", false);
+            JSONArray routeHistory = root.optJSONArray("routeHistory");
+            if (routeHistory == null) routeHistory = new JSONArray();
+
+            JSONObject matchedZone = null;
+            if (safeZones != null) {
+                for (int i = 0; i < safeZones.length(); i++) {
+                    JSONObject z = safeZones.optJSONObject(i);
+                    if (z == null) continue;
+                    double zLat = z.optDouble("lat", 0.0);
+                    double zLng = z.optDouble("lng", 0.0);
+                    double radius = z.optDouble("radius", 150.0);
+                    if (haversineMeters(lat, lng, zLat, zLng) <= radius) {
+                        matchedZone = z;
+                        break;
+                    }
+                }
+            }
+
+            String lang = SweetVoiceHelper.resolveEffectiveLang(this);
+            if (matchedZone != null && !matchedZone.optString("id", "").equals(currentZoneId)) {
+                currentZoneId = matchedZone.optString("id", "");
+                String zName = matchedZone.optString("name", "Safe Zone");
+                isMoving = false;
+                anchorLat = lat;
+                anchorLng = lng;
+                prependLog(logs,
+                        "🟢 已安全到达【" + zName + "】(免打扰静音通知)",
+                        "🟢 Arrived safely at [" + zName + "] (Silent DND)",
+                        "daughter", "silent");
+                logsChanged = true;
+
+                String spokenPlace = formatPlaceForSpeech(zName, lang);
+                String voiceLine = "en".equals(lang)
+                        ? ("You have arrived safely at " + spokenPlace + ". I have quietly let Daddy know for you")
+                        : ("已经安全到达" + spokenPlace + "啦，已经帮你轻轻告诉爸爸咯");
+                SweetVoiceHelper.speakSweetGirlVoice(this, voiceLine, lang);
+            } else if (matchedZone == null && !currentZoneId.isEmpty()) {
+                String leftName = "安全点";
+                if (safeZones != null) {
+                    for (int i = 0; i < safeZones.length(); i++) {
+                        JSONObject z = safeZones.optJSONObject(i);
+                        if (z != null && currentZoneId.equals(z.optString("id", ""))) {
+                            leftName = z.optString("name", leftName);
+                            break;
+                        }
+                    }
+                }
+                currentZoneId = "";
+                isMoving = true;
+                anchorLat = lat;
+                anchorLng = lng;
+                prependLog(logs,
+                        "🚶 已离开【" + leftName + "】，正在移动中（已开启实时轨迹）",
+                        "🚶 Departed from [" + leftName + "], moving (Live route active)",
+                        "daughter", "alert");
+                logsChanged = true;
+            } else if (matchedZone == null && currentZoneId.isEmpty()) {
+                double movedDist = haversineMeters(lat, lng, anchorLat, anchorLng);
+                if (!isMoving && movedDist > 120.0) {
+                    isMoving = true;
+                    prependLog(logs,
+                            "🚶 检测到已离开原停留位置 (" + Math.round(movedDist) + "米)，正在移动中",
+                            "🚶 Moved " + Math.round(movedDist) + "m from previous spot, tracking route",
+                            "daughter", "alert");
+                    logsChanged = true;
+                }
+            }
+
+            boolean appendPoint = true;
+            if (routeHistory.length() > 0) {
+                JSONObject lastPt = routeHistory.optJSONObject(routeHistory.length() - 1);
+                if (lastPt != null) {
+                    double d = haversineMeters(lat, lng, lastPt.optDouble("lat", 0.0), lastPt.optDouble("lng", 0.0));
+                    if (d < 20.0) appendPoint = false;
+                }
+            }
+            if (appendPoint) {
+                JSONObject pt = new JSONObject();
+                pt.put("lat", lat);
+                pt.put("lng", lng);
+                pt.put("t", new SimpleDateFormat("HH:mm", Locale.US).format(new Date()));
+                routeHistory.put(pt);
+                if (routeHistory.length() > 200) {
+                    JSONArray trimmed = new JSONArray();
+                    for (int i = routeHistory.length() - 200; i < routeHistory.length(); i++) {
+                        trimmed.put(routeHistory.get(i));
+                    }
+                    routeHistory = trimmed;
+                }
+            }
+
+            patch.put("lat", lat);
+            patch.put("lng", lng);
+            patch.put("updatedAt", new SimpleDateFormat("HH:mm:ss", Locale.US).format(new Date()));
+            patch.put("currentZoneId", currentZoneId);
+            patch.put("anchorLat", anchorLat);
+            patch.put("anchorLng", anchorLng);
+            patch.put("isMoving", isMoving);
+            patch.put("routeHistory", routeHistory);
+            if (logsChanged) {
+                patch.put("logs", logs);
+            }
+
+            sendFirebasePatch(endpoint, patch);
+        } catch (Exception ignored) {}
+    }
+
+    private void sendFirebasePatch(String endpoint, JSONObject payload) throws Exception {
+        HttpURLConnection conn = (HttpURLConnection) new URL(endpoint).openConnection();
+        conn.setRequestMethod("PATCH");
+        conn.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
+        conn.setConnectTimeout(6000);
+        conn.setReadTimeout(6000);
+        conn.setDoOutput(true);
+        try (OutputStream os = conn.getOutputStream()) {
+            os.write(payload.toString().getBytes("UTF-8"));
+        }
+        conn.getResponseCode();
+        conn.disconnect();
+    }
+
+    private void prependLog(JSONArray logs, String zh, String en, String sender, String level) {
+        try {
+            JSONObject entry = new JSONObject();
+            entry.put("time", new SimpleDateFormat("HH:mm", Locale.US).format(new Date()));
+            entry.put("zh", zh);
+            entry.put("en", en);
+            entry.put("sender", sender);
+            entry.put("level", level);
+
+            JSONArray updated = new JSONArray();
+            updated.put(entry);
+            int limit = Math.min(logs.length(), 29);
+            for (int i = 0; i < limit; i++) {
+                updated.put(logs.get(i));
+            }
+            while (logs.length() > 0) logs.remove(0);
+            for (int i = 0; i < updated.length(); i++) logs.put(updated.get(i));
+        } catch (Exception ignored) {}
+    }
+
+    private String formatPlaceForSpeech(String rawName, String lang) {
+        String[] parts = String.valueOf(rawName).split("\\|");
+        String picked = ("en".equals(lang) && parts.length > 1) ? parts[1].trim() : parts[0].trim();
+        String cleaned = picked.replaceAll("[^\\u4e00-\\u9fa5a-zA-Z0-9\\s’']", "").trim();
+        return cleaned.isEmpty() ? ("en".equals(lang) ? "Safe Zone" : "安全点") : cleaned;
+    }
+
+    private static double haversineMeters(double lat1, double lng1, double lat2, double lng2) {
+        double R = 6371000.0;
+        double dLat = Math.toRadians(lat2 - lat1);
+        double dLng = Math.toRadians(lng2 - lng1);
+        double a = Math.sin(dLat / 2.0) * Math.sin(dLat / 2.0)
+                + Math.cos(Math.toRadians(lat1)) * Math.cos(Math.toRadians(lat2))
+                * Math.sin(dLng / 2.0) * Math.sin(dLng / 2.0);
+        return R * 2.0 * Math.atan2(Math.sqrt(a), Math.sqrt(1.0 - a));
     }
 
     private void checkGoodnightSchedule(SharedPreferences prefs) {
@@ -655,6 +1006,7 @@ public class SafeLinkGuardService extends Service {
     @Override
     public void onDestroy() {
         running = false;
+        stopNativeLocationUpdates();
         if (workerThread != null) {
             workerThread.interrupt();
         }
@@ -670,20 +1022,32 @@ public class SafeLinkGuardService extends Service {
 
 fs.writeFileSync(path.join(javaPkgDir, 'SafeLinkGuardService.java'), guardServiceJava, 'utf8');
 
-// 4. MainActivity.java: Sweet Anime-Girl Voice + Automatic Custom MP3 Slot Support
+// 4. MainActivity.java:
+//    - Automatic runtime permission request (Location + Background Location + Notifications)
+//    - Bridge methods to inspect permission status and open system "Allow all the time" / Battery settings
 const mainActivityJava = `package com.safelink.family;
 
+import android.Manifest;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.PowerManager;
+import android.provider.Settings;
 import android.webkit.JavascriptInterface;
 import com.getcapacitor.BridgeActivity;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Random;
+import org.json.JSONObject;
 
 public class MainActivity extends BridgeActivity {
+    private static final int REQ_CODE_PERMS = 7021;
+    private static final int REQ_CODE_BG_LOC = 7022;
     private static final String[] GREETINGS_ZH = new String[] {
         "爸爸正在守护着你呢",
         "爸爸永远都是你最坚强的后盾"
@@ -701,6 +1065,7 @@ public class MainActivity extends BridgeActivity {
                 this.bridge.getWebView().addJavascriptInterface(new SafeLinkBridge(), "SafeLinkNative");
             }
         } catch (Exception ignored) {}
+        requestAllNeededPermissions();
         startGuardServiceSafely();
         greetDaughterOnEnter();
     }
@@ -708,7 +1073,52 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onResume() {
         super.onResume();
+        startGuardServiceSafely();
         greetDaughterOnEnter();
+    }
+
+    private void requestAllNeededPermissions() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return;
+        SharedPreferences prefs = getSharedPreferences("SafeLinkPrefs", MODE_PRIVATE);
+        String role = prefs.getString("role", "parent");
+
+        List<String> needed = new ArrayList<>();
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                needed.add(Manifest.permission.POST_NOTIFICATIONS);
+            }
+        }
+        if ("daughter".equals(role)) {
+            if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+                needed.add(Manifest.permission.ACCESS_FINE_LOCATION);
+            }
+            if (checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+                needed.add(Manifest.permission.ACCESS_COARSE_LOCATION);
+            }
+        }
+
+        if (!needed.isEmpty()) {
+            requestPermissions(needed.toArray(new String[0]), REQ_CODE_PERMS);
+        } else if ("daughter".equals(role) && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            if (checkSelfPermission(Manifest.permission.ACCESS_BACKGROUND_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(new String[]{Manifest.permission.ACCESS_BACKGROUND_LOCATION}, REQ_CODE_BG_LOC);
+            }
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        startGuardServiceSafely();
+        if (requestCode == REQ_CODE_PERMS && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            SharedPreferences prefs = getSharedPreferences("SafeLinkPrefs", MODE_PRIVATE);
+            String role = prefs.getString("role", "parent");
+            if ("daughter".equals(role)
+                    && checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                    && checkSelfPermission(Manifest.permission.ACCESS_BACKGROUND_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(new String[]{Manifest.permission.ACCESS_BACKGROUND_LOCATION}, REQ_CODE_BG_LOC);
+            }
+        }
     }
 
     private long lastGreetTime = 0L;
@@ -752,11 +1162,79 @@ public class MainActivity extends BridgeActivity {
                      .putString("firebaseUrl", firebaseUrl)
                      .putString("lang", lang)
                      .apply();
+                if ("daughter".equals(role)) {
+                    runOnUiThread(() -> requestAllNeededPermissions());
+                }
                 startGuardServiceSafely();
                 if ("daughter".equals(role) && !"daughter".equals(prevRole)) {
                     greetDaughterOnEnter();
                 }
             } catch (Exception ignored) {}
+        }
+
+        @JavascriptInterface
+        public String getLocationPermissionStatus() {
+            try {
+                boolean fg = Build.VERSION.SDK_INT < Build.VERSION_CODES.M
+                        || checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                        || checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED;
+                boolean bg = Build.VERSION.SDK_INT < Build.VERSION_CODES.Q
+                        || checkSelfPermission(Manifest.permission.ACCESS_BACKGROUND_LOCATION) == PackageManager.PERMISSION_GRANTED;
+                boolean batteryOk = true;
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
+                    if (pm != null) {
+                        batteryOk = pm.isIgnoringBatteryOptimizations(getPackageName());
+                    }
+                }
+                JSONObject obj = new JSONObject();
+                obj.put("fg", fg);
+                obj.put("bg", bg);
+                obj.put("batteryOk", batteryOk);
+                return obj.toString();
+            } catch (Exception e) {
+                return "{\"fg\":false,\"bg\":false,\"batteryOk\":false}";
+            }
+        }
+
+        @JavascriptInterface
+        public void requestBackgroundLocation() {
+            runOnUiThread(() -> {
+                try {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M
+                            && checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+                        requestAllNeededPermissions();
+                        return;
+                    }
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+                            && checkSelfPermission(Manifest.permission.ACCESS_BACKGROUND_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+                        requestPermissions(new String[]{Manifest.permission.ACCESS_BACKGROUND_LOCATION}, REQ_CODE_BG_LOC);
+                        return;
+                    }
+                    Intent intent = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+                    intent.setData(Uri.fromParts("package", getPackageName(), null));
+                    startActivity(intent);
+                } catch (Exception ignored) {}
+            });
+        }
+
+        @JavascriptInterface
+        public void requestIgnoreBatteryOptimization() {
+            runOnUiThread(() -> {
+                try {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                        Intent intent = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS);
+                        intent.setData(Uri.parse("package:" + getPackageName()));
+                        startActivity(intent);
+                    }
+                } catch (Exception e) {
+                    try {
+                        Intent intent = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+                        intent.setData(Uri.fromParts("package", getPackageName(), null));
+                        startActivity(intent);
+                    } catch (Exception ignored) {}
+                }
+            });
         }
 
         @JavascriptInterface
@@ -777,4 +1255,4 @@ public class MainActivity extends BridgeActivity {
 `;
 
 fs.writeFileSync(path.join(javaPkgDir, 'MainActivity.java'), mainActivityJava, 'utf8');
-console.log('v7 sweet anime-girl voice + ready-to-drop custom MP3 slots configured successfully.');
+console.log('v7.2 native background GPS tracking + PATCH sync + permission helper configured successfully.');

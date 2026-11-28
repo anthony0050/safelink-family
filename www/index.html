@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>守护星 SafeLink v7.1</title>
+  <title>守护星 SafeLink v7.2</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <style>
@@ -292,6 +292,16 @@
         <div id="sweetGreetingBox" style="background:linear-gradient(135deg, #FDF2F8 0%, #F5F3FF 100%); border:1px solid #FBCFE8; border-radius:14px; padding:11px 12px; margin-bottom:12px; display:flex; align-items:center; justify-content:space-between; gap:8px;">
           <div style="font-size:13px; font-weight:700; color:#BE185D;" id="sweetGreetingText">💖 “爸爸正在守护着你呢”</div>
           <button class="btn btn-outline btn-xs" onclick="playRandomSweetGreeting()" data-i18n="replayVoiceBtn">🔊 再听一次</button>
+        </div>
+
+        <div id="bgLocStatusCard" style="background:#F5F3FF; border:1px solid #DDD6FE; border-radius:14px; padding:10px 12px; margin-bottom:12px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+            <div style="font-size:12px; font-weight:700; color:#5B21B6;" id="bgLocStatusText">📡 后台定位守护检测中...</div>
+            <button class="btn btn-primary btn-xs" id="fixBgLocBtn" onclick="fixDaughterBgLocation()">开启后台定位</button>
+          </div>
+          <div style="font-size:11px; color:var(--muted); margin-top:4px;" id="bgLocSubHint">
+            请确保定位权限设为“始终允许”，锁屏离开安全点也会实时更新位置。
+          </div>
         </div>
 
         <p style="font-size:12px; color:var(--muted); margin-bottom:12px;" data-i18n="transparencyNote">
@@ -782,16 +792,49 @@
       renderUI();
     }
 
-    // --- Cloud Sync ---
-    async function pushCloudState() {
+    // --- Cloud Sync (Role-Scoped PATCH so Parent & Daughter never overwrite each other) ---
+    async function pushCloudState(extraPatch = null) {
       if (!familyCode || familyCode === 'UNLINKED') return;
       localStorage.setItem('sl_state_' + familyCode, JSON.stringify(state));
       if (!firebaseUrl) return;
+
+      let payload;
+      if (extraPatch && typeof extraPatch === 'object') {
+        payload = extraPatch;
+      } else if (role === 'daughter') {
+        payload = {
+          lat: state.lat,
+          lng: state.lng,
+          updatedAt: state.updatedAt,
+          sharingActive: state.sharingActive,
+          pauseUntil: state.pauseUntil,
+          currentZoneId: state.currentZoneId,
+          anchorLat: state.anchorLat,
+          anchorLng: state.anchorLng,
+          isMoving: state.isMoving,
+          routeHistory: state.routeHistory || [],
+          logs: state.logs || [],
+          sosEvent: state.sosEvent || null,
+          pendingRequest: state.pendingRequest || null
+        };
+      } else {
+        payload = {
+          safeZones: state.safeZones || [],
+          pendingRequest: state.pendingRequest || null,
+          sosEvent: state.sosEvent || null,
+          sharingActive: state.sharingActive,
+          pauseUntil: state.pauseUntil,
+          parentPin: state.parentPin,
+          routeHistory: state.routeHistory || [],
+          logs: state.logs || []
+        };
+      }
+
       try {
         await fetch(`${firebaseUrl}/families/${encodeURIComponent(familyCode)}.json`, {
-          method: 'PUT',
+          method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(state)
+          body: JSON.stringify(payload)
         });
       } catch (e) {}
     }
@@ -951,9 +994,83 @@
       }
     }
 
-    // --- Background Tracking (Daughter) ---
+    // --- Background Tracking (Daughter: Native Service + Capacitor Plugin + Web Geolocation) ---
+    function refreshDaughterBgLocStatus() {
+      if (role !== 'daughter') return;
+      const txtEl = document.getElementById('bgLocStatusText');
+      const subEl = document.getElementById('bgLocSubHint');
+      const btnEl = document.getElementById('fixBgLocBtn');
+      if (!txtEl || !subEl || !btnEl) return;
+
+      if (window.SafeLinkNative && typeof window.SafeLinkNative.getLocationPermissionStatus === 'function') {
+        try {
+          const st = JSON.parse(window.SafeLinkNative.getLocationPermissionStatus());
+          if (st.fg && st.bg) {
+            txtEl.textContent = lang === 'zh' ? '✅ 后台始终定位已开启（锁屏实时守护中）' : '✅ Background Location Always Allowed';
+            txtEl.style.color = '#065F46';
+            subEl.textContent = st.batteryOk
+              ? (lang === 'zh' ? 'GPS 后台服务与电池无限制均已就绪，离开安全点自动同步。' : 'GPS service & battery settings optimal.')
+              : (lang === 'zh' ? '已开启始终允许定位；建议点击右侧关闭电池省电限制更稳定。' : 'Tap right to allow unrestricted battery usage.');
+            btnEl.textContent = st.batteryOk ? (lang === 'zh' ? '已就绪' : 'Ready') : (lang === 'zh' ? '电池优化' : 'Battery');
+          } else if (st.fg && !st.bg) {
+            txtEl.textContent = lang === 'zh' ? '⚠️ 需设为“始终允许”后台定位' : '⚠️ Set Location to "Allow all the time"';
+            txtEl.style.color = '#B45309';
+            subEl.textContent = lang === 'zh'
+              ? '当前仅为“使用时允许”，锁屏后无法实时更新位置，请点击右侧按钮设为“始终允许”。'
+              : 'Currently "While using app". Tap button to allow background GPS.';
+            btnEl.textContent = lang === 'zh' ? '设为始终允许' : 'Allow Always';
+          } else {
+            txtEl.textContent = lang === 'zh' ? '🚨 尚未授予手机定位权限' : '🚨 Location Permission Needed';
+            txtEl.style.color = '#DC2626';
+            subEl.textContent = lang === 'zh'
+              ? '请点击右侧按钮允许定位权限，爸爸才能看到你的实时位置。'
+              : 'Tap button to enable GPS permission.';
+            btnEl.textContent = lang === 'zh' ? '立即开启' : 'Enable GPS';
+          }
+          return;
+        } catch (e) {}
+      }
+      txtEl.textContent = lang === 'zh' ? '📡 正在使用 GPS 实时定位守护' : '📡 Live GPS Guard Active';
+    }
+
+    function fixDaughterBgLocation() {
+      if (window.SafeLinkNative) {
+        try {
+          const st = JSON.parse(window.SafeLinkNative.getLocationPermissionStatus());
+          if (!st.fg || !st.bg) {
+            window.SafeLinkNative.requestBackgroundLocation();
+          } else if (!st.batteryOk && typeof window.SafeLinkNative.requestIgnoreBatteryOptimization === 'function') {
+            window.SafeLinkNative.requestIgnoreBatteryOptimization();
+          } else {
+            window.SafeLinkNative.requestBackgroundLocation();
+          }
+        } catch (e) {}
+      }
+      setTimeout(() => {
+        refreshDaughterBgLocStatus();
+        startDaughterTracking();
+      }, 1500);
+    }
+
     async function startDaughterTracking() {
       if (!state.sharingActive || role !== 'daughter') return;
+      refreshDaughterBgLocStatus();
+      syncNativeBridge();
+
+      // 1. Immediate one-shot GPS fix so map updates right away without waiting for 15m movement
+      if (navigator.geolocation) {
+        navigator.geolocation.getCurrentPosition(
+          pos => {
+            if (state.sharingActive && role === 'daughter') {
+              updateCoordinates(pos.coords.latitude, pos.coords.longitude);
+            }
+          },
+          err => console.warn('Initial GPS fix warning:', err),
+          { enableHighAccuracy: true, timeout: 10000, maximumAge: 5000 }
+        );
+      }
+
+      // 2. Capacitor BackgroundGeolocation watcher
       const BgGeo = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.BackgroundGeolocation;
       if (BgGeo && !nativeWatcherId) {
         try {
@@ -963,24 +1080,33 @@
               backgroundTitle: '守护星 SafeLink 定位守护中',
               requestPermissions: true,
               stale: false,
-              distanceFilter: 15
+              distanceFilter: 10
             },
             (location, error) => {
-              if (!error && location && state.sharingActive && role === 'daughter') {
+              if (error) {
+                refreshDaughterBgLocStatus();
+                return;
+              }
+              if (location && state.sharingActive && role === 'daughter') {
                 updateCoordinates(location.latitude, location.longitude);
               }
             }
           );
-        } catch (err) {}
-      } else if (!BgGeo && navigator.geolocation && !webWatchId) {
+        } catch (err) {
+          nativeWatcherId = null;
+        }
+      }
+
+      // 3. Always run standard watchPosition alongside as a reliable foreground/active backup
+      if (navigator.geolocation && !webWatchId) {
         webWatchId = navigator.geolocation.watchPosition(
           pos => {
             if (state.sharingActive && role === 'daughter') {
               updateCoordinates(pos.coords.latitude, pos.coords.longitude);
             }
           },
-          err => console.warn(err),
-          { enableHighAccuracy: true, maximumAge: 10000 }
+          err => console.warn('watchPosition warning:', err),
+          { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 }
         );
       }
     }
@@ -1409,6 +1535,7 @@
 
     document.addEventListener('visibilitychange', () => {
       if (!document.hidden) {
+        refreshDaughterBgLocStatus();
         fetchCloudState(false);
       }
     });
