@@ -3,6 +3,12 @@ name: Build SafeLink Family Android APK
 on:
   push:
     branches: [ main, master ]
+    paths:
+      - 'scripts/**'
+      - 'capacitor.config.json'
+      - 'package.json'
+      - 'assets/**'
+      - '.github/workflows/build-apk.yml'
   workflow_dispatch:
 
 jobs:
@@ -27,6 +33,22 @@ jobs:
       - name: Install Capacitor dependencies
         run: npm install
 
+      - name: Inject GitHub Pages Hot-Update URL into capacitor.config.json
+        run: |
+          PAGES_OWNER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
+          PAGES_REPO="${{ github.event.repository.name }}"
+          PAGES_URL="https://${PAGES_OWNER}.github.io/${PAGES_REPO}/"
+          echo "Setting hot-update server.url = $PAGES_URL"
+          node -e "
+            const fs = require('fs');
+            const cfg = JSON.parse(fs.readFileSync('capacitor.config.json', 'utf8'));
+            cfg.server = cfg.server || {};
+            cfg.server.url = process.argv[1];
+            cfg.server.androidScheme = 'https';
+            fs.writeFileSync('capacitor.config.json', JSON.stringify(cfg, null, 2) + '\n');
+          " "$PAGES_URL"
+          cat capacitor.config.json
+
       - name: Add Android platform, generate icons & inject v7 sweet voice + custom MP3 support
         run: |
           if [ ! -d "android" ]; then
@@ -40,11 +62,11 @@ jobs:
         run: |
           cd android
           chmod +x gradlew
-          ./gradlew assembleDebug
+          ./gradlew assembleDebug --stacktrace
 
       - name: Upload SafeLink-Family APK
         uses: actions/upload-artifact@v4
         with:
-          name: SafeLink-Family-APK-v7
+          name: SafeLink-Family-APK-v7.7-HotUpdate
           path: android/app/build/outputs/apk/debug/app-debug.apk
           retention-days: 30
