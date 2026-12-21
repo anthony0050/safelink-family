@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>守护星 SafeLink v7.6</title>
+  <title>守护星 SafeLink v7.7</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <style>
@@ -249,8 +249,9 @@
             <div class="info-val" id="trailPointsVal">0 个坐标点</div>
           </div>
         </div>
-        <div style="display:flex; gap:8px; margin-top:10px;">
-          <button class="btn btn-primary btn-sm" style="flex:1" onclick="openGoogleMaps()" data-i18n="navBtn">🗺️ Google Maps 导航</button>
+        <div style="display:flex; gap:8px; margin-top:10px; flex-wrap:wrap;">
+          <button class="btn btn-primary btn-sm" style="flex:1; min-width:120px;" onclick="openGoogleMaps()" data-i18n="navBtn">🗺️ Google Maps 导航</button>
+          <button class="btn btn-outline btn-sm" id="followToggleBtn" onclick="recenterAndFollow()" data-i18n="followOnBtn">🎯 锁定跟随中</button>
           <button class="btn btn-outline btn-sm" onclick="clearRouteTrail()" data-i18n="clearTrailBtn">🧹 清除旧轨迹</button>
           <button class="btn btn-outline btn-sm" onclick="fetchCloudState(true)" data-i18n="refreshBtn">🔄 刷新</button>
         </div>
@@ -521,6 +522,8 @@
         navBtn: '🗺️ Google Maps 导航',
         clearTrailBtn: '🧹 清除旧轨迹',
         refreshBtn: '🔄 刷新',
+        followOnBtn: '🎯 锁定跟随中',
+        followOffBtn: '📍 回到当前位置',
         safeZonesTitle: '🏠 常用安全点 (电子围栏)',
         addZoneBtn: '+ 添加安全点',
         safeZonesDesc: '到达安全点时发免打扰静音通知；离开安全点或原地出发时发有声提醒并自动绘制移动路线。',
@@ -579,6 +582,8 @@
         navBtn: '🗺️ Google Maps',
         clearTrailBtn: '🧹 Clear Trail',
         refreshBtn: '🔄 Refresh',
+        followOnBtn: '🎯 Following Live',
+        followOffBtn: '📍 Recenter',
         safeZonesTitle: '🏠 Safe Zones (Geofences)',
         addZoneBtn: '+ Add Safe Zone',
         safeZonesDesc: 'Silent DND notification on arrival at safe zones; audible alert & live route tracking when departing.',
@@ -631,6 +636,50 @@
     const marker = L.marker([state.lat, state.lng]).addTo(map);
     const routePolyline = L.polyline([], { color: '#EC4899', weight: 5, opacity: 0.85 }).addTo(map);
     let zoneCirclesLayer = L.layerGroup().addTo(map);
+
+    // --- Smart Auto-Follow Control (stops snapping back when user drags/zooms map) ---
+    let followDaughter = true;
+    let hasCenteredOnce = false;
+    let isProgrammaticMove = false;
+
+    function updateFollowButtonUI() {
+      const btn = document.getElementById('followToggleBtn');
+      if (!btn) return;
+      if (followDaughter) {
+        btn.textContent = lang === 'zh' ? '🎯 锁定跟随中' : '🎯 Following Live';
+        btn.style.borderColor = '#C4B5FD';
+        btn.style.color = '#6D28D9';
+        btn.style.background = '#F5F3FF';
+      } else {
+        btn.textContent = lang === 'zh' ? '📍 回到当前位置' : '📍 Recenter';
+        btn.style.borderColor = '#EC4899';
+        btn.style.color = '#BE185D';
+        btn.style.background = '#FDF2F8';
+      }
+    }
+
+    function recenterAndFollow() {
+      followDaughter = true;
+      updateFollowButtonUI();
+      isProgrammaticMove = true;
+      map.panTo([state.lat, state.lng]);
+      setTimeout(() => { isProgrammaticMove = false; }, 500);
+      showToast(lang === 'zh' ? '🎯 已回到女儿当前位置并恢复自动跟随' : '🎯 Recentered and resumed live follow');
+    }
+
+    map.on('dragstart', () => {
+      if (followDaughter) {
+        followDaughter = false;
+        updateFollowButtonUI();
+      }
+    });
+
+    map.on('zoomstart', () => {
+      if (!isProgrammaticMove && followDaughter) {
+        followDaughter = false;
+        updateFollowButtonUI();
+      }
+    });
 
     // --- Haversine Distance Calculation (in meters) ---
     function getDistanceMeters(lat1, lng1, lat2, lng2) {
@@ -1473,9 +1522,15 @@
         statusTxt.textContent = lang === 'zh' ? `未连接云端 · 码: ${familyCode}` : `Offline · Code: ${familyCode}`;
       }
 
-      // Update Marker & Live Route Polyline
+      // Update Marker & Live Route Polyline (only auto-pan when followDaughter is enabled)
       marker.setLatLng([state.lat, state.lng]);
-      map.panTo([state.lat, state.lng]);
+      if (!hasCenteredOnce || followDaughter) {
+        isProgrammaticMove = true;
+        map.panTo([state.lat, state.lng]);
+        hasCenteredOnce = true;
+        setTimeout(() => { isProgrammaticMove = false; }, 500);
+      }
+      updateFollowButtonUI();
       const pts = (state.routeHistory || []).map(p => [p.lat, p.lng]);
       routePolyline.setLatLngs(pts);
       document.getElementById('trailPointsVal').textContent =
